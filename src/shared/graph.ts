@@ -20,6 +20,8 @@ export interface GraphNode {
   rloc16?: number;
   vendor?: string;
   model?: string;
+  /** Unicast packets per minute (sent + received) between the last two diagnostics, routers only */
+  traffic?: number;
   /** End devices attached to this router that no other node accounts for */
   hiddenChildren?: number;
   /** From the Matter device itself */

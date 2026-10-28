@@ -10,6 +10,8 @@
 - **The mesh in layers:** border routers on top, the router backbone in the middle, end devices and sleepy sensors below
 - **Link quality at a glance:** green, amber and red links from the Thread route tables, with the signal strength (dBm) and frame error rate the Matter devices report
 - **Every device:** role, extended address, RLOC16, Matter node, vendor and error counters in the side panel
+- **Data flow:** particles on busy links run faster and denser, from the routers' packet counters (Thread counts per device, so a link shows the rate of its quieter end)
+- **Focus:** double-click a device (or *Focus* in its panel) to hide everything more than 1, 2 or 3 hops away
 - **The weakest links** of the whole network in one list
 - **Device actions:** identify a device (it blinks or beeps), set the name stored in the device, re-interview it, ping it. See which controllers (fabrics) a device belongs to, share it with another controller via setup code and QR code, or remove a controller. The Matter server's own fabric cannot be removed, and removing one asks you to type the device name. Every action asks first and shows up in the device's history.
 - **Live updates** as devices come and go
