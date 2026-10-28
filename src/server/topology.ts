@@ -51,6 +51,23 @@ export interface MatterNode {
   attributes: Record<string, unknown>;
 }
 
+/** Packet counters of a router at one point in time */
+export interface TrafficSample {
+  packets: number;
+  at: number;
+}
+
+/**
+ * Packets per minute from two counter readings. Undefined when the readings are too close together,
+ * from the same snapshot, or the counter went backwards (the device restarted).
+ */
+export function trafficRate(prev: TrafficSample | undefined, cur: TrafficSample): number | undefined {
+  if (!prev || cur.at - prev.at < 30_000) return undefined;
+  const delta = cur.packets - prev.packets;
+  if (delta < 0) return undefined;
+  return Math.round((delta / (cur.at - prev.at)) * 60_000 * 10) / 10;
+}
+
 export interface TopologyInput {
   diagnostics: DiagNetwork[];
   borderRouters: BorderRouter[];

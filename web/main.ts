@@ -38,7 +38,14 @@ type N = GraphNode & {
   /** Parts of the node object that move on their own */
   __fx?: { spin?: THREE.Object3D; pulse?: THREE.Sprite; pulseBase?: number; crown?: THREE.Object3D };
 };
-type L = Omit<GraphLink, "source" | "target"> & { source: string | N; target: string | N };
+type L = Omit<GraphLink, "source" | "target"> & {
+  source: string | N;
+  target: string | N;
+  /** Estimated packets per minute on this link */
+  traffic?: number;
+  __lineObj?: THREE.Object3D;
+  __photonsObj?: THREE.Object3D;
+};
 
 const linkQuality = (l: GraphLink | L) => {
   const q = [l.lqIn, l.lqOut].filter((x): x is number => x != null && x > 0);
@@ -131,17 +138,18 @@ const fg = new ForceGraph3D(el, { controlType: "orbit" })
   // makes the library rebuild every link and particle, which froze the view on hover and zoom.
   .linkMaterial((l: object) => linkMaterial(l as L))
   .linkWidth((l: object) => ((l as L).type === "child" ? 0.35 : 0.9))
-  .linkDirectionalParticles(1)
-  .linkDirectionalParticleWidth((l: object) => ((l as L).type === "child" ? 1.1 : 1.7))
-  .linkDirectionalParticleSpeed((l: object) => 0.002 + 0.0015 * (linkQuality(l as L) ?? 1))
+  // Data flow: busier links carry more, faster and bigger particles
+  .linkDirectionalParticles((l: object) => flowLevel(l as L) + 1)
+  .linkDirectionalParticleWidth((l: object) => ((l as L).type === "child" ? 1.1 : 1.4) + flowLevel(l as L) * 0.35)
+  .linkDirectionalParticleSpeed((l: object) => 0.0018 + flowLevel(l as L) * 0.0028)
   .linkDirectionalParticleColor((l: object) => baseColor(l as L))
-  .onNodeClick((n: object) => select((n as N).id, true))
+  .onNodeClick((n: object) => clickNode(n as N))
   // A device dragged somewhere stays there (also after reloading), until released in the panel
   .onNodeDragEnd((n: object) => {
     pin(n as N);
     releaseControls();
   })
-  .onNodeHover((n: object | null) => hover(n as N | null))
+  .onNodeHover((n: object | null) => hover(n && inFocus((n as N).id) ? (n as N) : null))
   .onBackgroundClick(() => select(undefined));
 
 // Two layouts: compact, and exploded where everything flies apart so every link can be seen
@@ -359,6 +367,102 @@ function intro() {
 
 addEventListener("resize", () => fg.width(innerWidth).height(innerHeight));
 
+// ---------- Data flow ----------
+
+/**
+ * Thread only counts packets per device, not per link. A link gets the rate of its quieter end,
+ * which bounds what can have gone over it; links to end devices have no counters and stay calm.
+ */
+function linkTraffic(l: GraphLink): number | undefined {
+  const rates = [nodesById.get(String(l.source))?.traffic, nodesById.get(String(l.target))?.traffic];
+  if (l.type === "child" || rates.some((r) => r == null)) return undefined;
+  return Math.min(...(rates as number[]));
+}
+
+/** Busiest link of the mesh; levels are relative to it, so quiet and busy networks both show contrast */
+let maxTraffic = 0;
+
+/** 0 quiet … 3 busy */
+function flowLevel(l: L) {
+  const t = l.traffic;
+  if (t == null || t < 1 || !maxTraffic) return 0;
+  const r = t / maxTraffic;
+  return r > 0.66 ? 3 : r > 0.33 ? 2 : r > 0.1 ? 1 : 0;
+}
+
+function updateMaxTraffic(links: GraphLink[]) {
+  maxTraffic = Math.max(0, ...links.map((l) => linkTraffic(l) ?? 0));
+}
+
+const flowSignature = () =>
+  (fg.graphData().links as L[]).map((l) => flowLevel(l)).join("");
+
+// ---------- Focus ----------
+
+/** Double-clicking a device shows only what is within a few hops of it */
+let focusRoot: string | undefined;
+let focusHops = 2;
+let focusIds: Set<string> | undefined;
+let lastClick = { id: "", at: 0 };
+
+const inFocus = (id: string) => !focusIds || focusIds.has(id);
+
+function clickNode(n: N) {
+  if (!inFocus(n.id)) return;
+  const now = performance.now();
+  const double = lastClick.id === n.id && now - lastClick.at < 400;
+  lastClick = { id: n.id, at: now };
+  if (double) setFocus(n.id);
+  else select(n.id, true);
+}
+
+function hopsFrom(root: string, hops: number) {
+  const adj = new Map<string, string[]>();
+  for (const l of graph.links) {
+    adj.set(l.source, [...(adj.get(l.source) ?? []), l.target]);
+    adj.set(l.target, [...(adj.get(l.target) ?? []), l.source]);
+  }
+  const seen = new Set([root]);
+  let frontier = [root];
+  for (let i = 0; i < hops; i++) {
+    const next: string[] = [];
+    for (const id of frontier) for (const m of adj.get(id) ?? []) if (!seen.has(m)) (seen.add(m), next.push(m));
+    frontier = next;
+  }
+  return seen;
+}
+
+function setFocus(id: string | undefined, hops = focusHops) {
+  focusRoot = id && nodesById.has(id) ? id : undefined;
+  focusHops = hops;
+  focusIds = focusRoot ? hopsFrom(focusRoot, focusHops) : undefined;
+  applyFocus();
+  renderFocusChip();
+  if (focusRoot) select(focusRoot, true);
+}
+
+/** Hide everything outside the focus directly on the objects; nothing gets rebuilt */
+function applyFocus() {
+  for (const n of nodesById.values()) if (n.__obj) n.__obj.visible = inFocus(n.id);
+  for (const l of fg.graphData().links as L[]) {
+    const show = inFocus(endId(l.source)) && inFocus(endId(l.target));
+    if (l.__lineObj) l.__lineObj.visible = show;
+    if (l.__photonsObj) l.__photonsObj.visible = show;
+  }
+}
+
+function renderFocusChip() {
+  const chip = document.getElementById("focus")!;
+  chip.hidden = !focusRoot;
+  if (!focusRoot) return;
+  chip.innerHTML = `${icons.radar}<span>${t.focus} <b>${esc(nodesById.get(focusRoot)?.name ?? "")}</b></span>
+    <span class="hops">${[1, 2, 3].map((h) => `<button type="button" data-hops="${h}" aria-pressed="${h === focusHops}">${h}</button>`).join("")}</span>
+    <span class="muted">${t.hops}</span>
+    <button type="button" class="end" title="${t.close}" aria-label="${t.close}">${icons.close}</button>`;
+  chip.querySelectorAll<HTMLButtonElement>("button[data-hops]").forEach((b) => b.addEventListener("click", () => setFocus(focusRoot, Number(b.dataset.hops))));
+  chip.querySelector(".end")!.addEventListener("click", () => setFocus(undefined));
+}
+
 // ---------- State ----------
 
 let graph: Graph = { networks: [], nodes: [], links: [], builtAt: 0 };
@@ -477,8 +581,10 @@ function update(next: Graph) {
   }
   const newKeys = new Set([...nodesById.keys(), ...next.links.map((l) => `${l.source}|${l.target}`)]);
   const structural = oldKeys.size !== newKeys.size || [...newKeys].some((k) => !oldKeys.has(k));
+  const flowBefore = flowSignature();
+  updateMaxTraffic(next.links);
   if (structural || looksChanged.length) {
-    fg.graphData({ nodes: [...nodesById.values()], links: next.links.map((l) => ({ ...l })) });
+    fg.graphData({ nodes: [...nodesById.values()], links: next.links.map((l) => ({ ...l, traffic: linkTraffic(l) })) });
   } else {
     // Same structure: only link values changed, keep the simulation at rest
     const current = fg.graphData().links as L[];
@@ -487,8 +593,16 @@ function update(next: Graph) {
       const v = byKey.get(`${endId(l.source)}|${endId(l.target)}`);
       // only the measurements: source and target are resolved node objects in the simulation and
       // must not be replaced by the ids from the server
-      if (v) Object.assign(l, { lqIn: v.lqIn, lqOut: v.lqOut, rssi: v.rssi, frameErrorRate: v.frameErrorRate });
+      if (v) Object.assign(l, { lqIn: v.lqIn, lqOut: v.lqOut, rssi: v.rssi, frameErrorRate: v.frameErrorRate, traffic: linkTraffic(v) });
     }
+    // Particles only get rebuilt when the flow of some link changes its level (every few minutes)
+    if (flowSignature() !== flowBefore) fg.linkDirectionalParticles(fg.linkDirectionalParticles());
+  }
+  if (focusRoot) {
+    focusIds = nodesById.has(focusRoot) ? hopsFrom(focusRoot, focusHops) : undefined;
+    if (!focusIds) setFocus(undefined);
+    // new objects are created on the next frame
+    requestAnimationFrame(applyFocus);
   }
   syncLinkMaterials(next.links);
   intro();
@@ -590,9 +704,13 @@ function renderPanel() {
       ${row(t.model, n.model)}
       ${row(t.extAddress, n.extAddress, "mono")}
       ${row(t.rloc16, n.rloc16 != null ? `0x${n.rloc16.toString(16).padStart(4, "0")}` : "", "mono")}
+      ${row(t.traffic, n.traffic != null ? t.perMinute(n.traffic) : "")}
       ${row(t.hiddenChildren, n.hiddenChildren || "")}
     </dl>
-    ${(n as any).fx != null ? `<div class="actions"><button class="btn" id="unpin">${t.unpin}</button></div>` : ""}
+    <div class="actions">
+      <button class="btn" id="focus-btn">${icons.radar}${t.focus}</button>
+      ${(n as any).fx != null ? `<button class="btn" id="unpin">${icons.pin}${t.unpin}</button>` : ""}
+    </div>
     ${deviceSection(n)}
     <h3>${t.links} (${links.length})</h3>
     <ul class="rows">${links
@@ -615,6 +733,7 @@ function renderPanel() {
     }`;
   panel.querySelector(".close")!.addEventListener("click", () => select(undefined));
   panel.querySelector("#unpin")?.addEventListener("click", () => unpin(n));
+  panel.querySelector("#focus-btn")?.addEventListener("click", () => setFocus(n.id));
   panel.querySelectorAll<HTMLButtonElement>("button[data-action]").forEach((b) =>
     b.addEventListener("click", () => askAction(n, b.dataset.action as ActionName)),
   );
@@ -857,6 +976,7 @@ function renderLegend() {
     item(C.fair, t.legendFair),
     item(C.poor, t.legendPoor),
     item(C.child, t.legendChild),
+    `<span class="hint">${t.focusHint}</span>`,
   ].join("");
 }
 
@@ -872,7 +992,10 @@ search.addEventListener("keydown", (e) => {
 });
 addEventListener("keydown", (e) => {
   if (dialog.open) return;
-  if (e.key === "Escape") select(undefined);
+  if (e.key === "Escape") {
+    if (focusRoot) setFocus(undefined);
+    else select(undefined);
+  }
   if (e.key.toLowerCase() === "e" && !(document.activeElement instanceof HTMLInputElement)) setExploded(!exploded);
   if (e.key === "/" && document.activeElement !== search) {
     e.preventDefault();

@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { buildGraph, extFromNumber, ip6, type DiagNetwork, type MatterNode } from "../src/server/topology.ts";
+import { buildGraph, extFromNumber, ip6, trafficRate, type DiagNetwork, type MatterNode } from "../src/server/topology.ts";
 import { parseLossless } from "../src/server/matter.ts";
 
 // A small made-up mesh:
@@ -151,4 +151,12 @@ test("extended addresses survive JSON parsing as BigInt", () => {
   assert.equal(typeof parsed["0"], "bigint");
   assert.equal(extFromNumber(parsed["0"]), "AAAAAAAAAAAAAAAA");
   assert.equal(extFromNumber(1.5), undefined);
+});
+
+test("traffic rate: packets per minute, nothing for restarts or the same snapshot", () => {
+  assert.equal(trafficRate({ packets: 100, at: 0 }, { packets: 400, at: 300_000 }), 60);
+  assert.equal(trafficRate({ packets: 100, at: 0 }, { packets: 101, at: 120_000 }), 0.5);
+  assert.equal(trafficRate({ packets: 500, at: 0 }, { packets: 20, at: 300_000 }), undefined);
+  assert.equal(trafficRate({ packets: 100, at: 0 }, { packets: 200, at: 10_000 }), undefined);
+  assert.equal(trafficRate(undefined, { packets: 200, at: 10_000 }), undefined);
 });

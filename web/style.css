@@ -370,6 +370,85 @@ kbd {
   font-size: 12px;
 }
 
+/* ---------- Focus ---------- */
+
+.focus-chip {
+  position: fixed;
+  z-index: 2;
+  top: 82px;
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 6px 8px 6px 14px;
+  border-radius: 999px;
+  border: 1px solid rgba(56, 225, 198, 0.5);
+  background: var(--glass-strong);
+  backdrop-filter: blur(22px) saturate(150%);
+  box-shadow: var(--shadow), 0 0 28px rgba(56, 225, 198, 0.25);
+  color: var(--accent);
+  font-size: 13px;
+  white-space: nowrap;
+  animation: pop 0.22s cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+.focus-chip[hidden] {
+  display: none;
+}
+
+.focus-chip b {
+  color: var(--text);
+  font-weight: 600;
+}
+
+.hops {
+  display: flex;
+  gap: 2px;
+  padding: 2px;
+  border-radius: 999px;
+  border: 1px solid var(--edge);
+}
+
+.focus-chip button {
+  border: 0;
+  background: transparent;
+  color: var(--muted);
+  font: inherit;
+  cursor: pointer;
+}
+
+.hops button {
+  width: 24px;
+  height: 22px;
+  border-radius: 999px;
+  font-family: var(--mono);
+  font-size: 12px;
+}
+
+.hops button[aria-pressed="true"] {
+  background: var(--accent-grad);
+  color: #041a17;
+}
+
+.focus-chip .end {
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+}
+
+.focus-chip .end:hover {
+  color: var(--text);
+  background: rgba(255, 255, 255, 0.08);
+}
+
+.focus-chip .end .icon {
+  width: 14px;
+  height: 14px;
+}
+
 /* ---------- Cards ---------- */
 
 .card {
@@ -724,6 +803,12 @@ dd {
   height: 3px;
   border-radius: 2px;
   margin-right: 7px;
+}
+
+.legend .hint {
+  padding-left: 14px;
+  border-left: 1px solid var(--edge);
+  color: var(--faint);
 }
 
 .empty {

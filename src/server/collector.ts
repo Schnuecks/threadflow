@@ -8,7 +8,7 @@
 import type { Graph, SourceStatus } from "../shared/graph.ts";
 import { MatterClient } from "./matter.ts";
 import { otbrNode, type OtbrNode } from "./otbr.ts";
-import { buildGraph, isThreadNode, type BorderRouter, type DiagNetwork, type MatterNode } from "./topology.ts";
+import { buildGraph, isThreadNode, trafficRate, type BorderRouter, type DiagNetwork, type MatterNode, type TrafficSample } from "./topology.ts";
 
 export interface CollectorOptions {
   /** Fixed Matter server URL; without it the usual places are tried */
@@ -45,6 +45,8 @@ export class Collector {
   private borderRouters: BorderRouter[] = [];
   private diagnostics: DiagNetwork[] = [];
   private otbr: OtbrNode | undefined;
+  /** Last two counter readings per router (by extended address) and the rate between them */
+  private traffic = new Map<string, { last: TrafficSample; rate?: number }>();
   private lastRadio = 0;
   private listeners = new Set<Listener>();
   private timer: NodeJS.Timeout | undefined;
@@ -141,8 +143,30 @@ export class Collector {
             ? [{ extAddress: this.otbr.extAddress, rloc16: parseInt(this.otbr.rloc16, 16) }]
             : [],
       });
+      this.addTraffic();
       this.emit("graph", this.graph);
     }, 300);
+  }
+
+  /** Packets per minute for every router, from the counters of consecutive diagnostics */
+  private addTraffic() {
+    const collectedAt = new Map(this.graph.networks.map((n) => [n.extPanId, n.collectedAt]));
+    const at = [...collectedAt.values()].find((v) => v != null);
+    if (at == null) return;
+    for (const n of this.graph.nodes) {
+      const c = n.counters;
+      if (!n.extAddress || c?.rxPackets == null || c.txPackets == null) continue;
+      const cur = { packets: c.rxPackets + c.txPackets, at };
+      const entry = this.traffic.get(n.extAddress);
+      // the same snapshot read again keeps the rate from before
+      if (entry && entry.last.at !== at) {
+        entry.rate = trafficRate(entry.last, cur) ?? entry.rate;
+        entry.last = cur;
+      } else if (!entry) {
+        this.traffic.set(n.extAddress, { last: cur });
+      }
+      n.traffic = this.traffic.get(n.extAddress)?.rate;
+    }
   }
 
   /** Connect to the first Matter server that answers and start listening for node events */
