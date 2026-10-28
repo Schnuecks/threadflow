@@ -76,6 +76,24 @@ const en = {
   history: "Recent actions",
   noIdentify: "No Identify cluster",
   readOnly: "Actions are disabled on this server.",
+  fabrics: "Controllers (fabrics)",
+  fabricsOf: (n: number, max?: number) => (max ? `${n} of ${max}` : `${n}`),
+  loadFabrics: "Show controllers",
+  ownFabric: "this Matter server",
+  fabricIndex: "index",
+  removeFabric: "Remove",
+  removeFabricTitle: "Remove controller",
+  removeFabricText: (device: string, fabric: string) =>
+    `${fabric} will lose access to ${device} immediately. Automations and scenes of that controller stop working for this device. This cannot be undone; to give access again, the device has to be shared again.`,
+  typeName: (device: string) => `Type "${device}" to confirm`,
+  openWindow: "Share with another controller",
+  openWindowText: (device: string) =>
+    `Opens a commissioning window on ${device} for 5 minutes. During that time you can add it to another controller (Apple Home, Google Home, Alexa, …) with the code shown next.`,
+  windowTitle: "Setup code",
+  windowText: "Enter this code or scan the QR code in the other app. The window closes in",
+  closesIn: "closes in",
+  windowClosed: "The window is closed.",
+  unnamed: "no name",
 };
 
 const de: typeof en = {
@@ -154,6 +172,24 @@ const de: typeof en = {
   history: "Letzte Aktionen",
   noIdentify: "Kein Identify-Cluster",
   readOnly: "Aktionen sind auf diesem Server abgeschaltet.",
+  fabrics: "Controller (Fabrics)",
+  fabricsOf: (n: number, max?: number) => (max ? `${n} von ${max}` : `${n}`),
+  loadFabrics: "Controller anzeigen",
+  ownFabric: "dieser Matter-Server",
+  fabricIndex: "Index",
+  removeFabric: "Entfernen",
+  removeFabricTitle: "Controller entfernen",
+  removeFabricText: (device: string, fabric: string) =>
+    `${fabric} verliert sofort den Zugriff auf ${device}. Automationen und Szenen dieses Controllers funktionieren für das Gerät nicht mehr. Das lässt sich nicht rückgängig machen; für neuen Zugriff muss das Gerät erneut geteilt werden.`,
+  typeName: (device: string) => `Zur Bestätigung „${device}“ eintippen`,
+  openWindow: "Mit anderem Controller teilen",
+  openWindowText: (device: string) =>
+    `Öffnet an ${device} für 5 Minuten ein Kopplungsfenster. In dieser Zeit kannst du es mit dem angezeigten Code in einen weiteren Controller aufnehmen (Apple Home, Google Home, Alexa, …).`,
+  windowTitle: "Kopplungscode",
+  windowText: "Gib diesen Code ein oder scanne den QR-Code in der anderen App. Das Fenster schließt in",
+  closesIn: "schließt in",
+  windowClosed: "Das Fenster ist geschlossen.",
+  unnamed: "ohne Namen",
 };
 
 export const lang = navigator.language.toLowerCase().startsWith("de") ? "de" : "en";

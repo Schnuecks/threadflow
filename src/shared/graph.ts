@@ -35,6 +35,9 @@ export interface GraphNode {
     networkFaults?: number[];
     /** Endpoint with the Identify cluster, if any */
     identifyEndpoint?: number;
+    /** Operational Credentials: fabrics on the device and how many it supports */
+    fabrics?: number;
+    supportedFabrics?: number;
   };
   counters?: {
     rxErrors?: number;
@@ -76,6 +79,28 @@ export interface Graph {
   links: GraphLink[];
   /** When this graph was built (ms since epoch) */
   builtAt: number;
+}
+
+/** One controller (fabric) a device belongs to */
+export interface FabricInfo {
+  index: number;
+  vendorId: number;
+  /** Known name for the vendor id, if any */
+  vendorName?: string;
+  /** Name the controller gave its fabric */
+  label: string;
+  fabricId: string;
+  nodeId: string;
+  /** The fabric of the Matter server ThreadFlow talks to: cannot be removed here */
+  own: boolean;
+}
+
+/** Setup codes from an opened commissioning window */
+export interface CommissioningWindow {
+  manualCode: string;
+  qrCode: string;
+  /** When the window closes (ms since epoch) */
+  until: number;
 }
 
 /** A management action and its outcome, newest first in /api/actions */

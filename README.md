@@ -10,7 +10,7 @@
 - **Link quality at a glance:** green, amber and red links from the Thread route tables, with the signal strength (dBm) and frame error rate the Matter devices report
 - **Every device:** role, extended address, RLOC16, Matter node, vendor and error counters in the side panel
 - **The weakest links** of the whole network in one list
-- **Device actions:** identify a device (it blinks or beeps), set the name stored in the device, re-interview it, ping it. Every action asks first and shows up in the device's history.
+- **Device actions:** identify a device (it blinks or beeps), set the name stored in the device, re-interview it, ping it. See which controllers (fabrics) a device belongs to, share it with another controller via setup code and QR code, or remove a controller. The Matter server's own fabric cannot be removed, and removing one asks you to type the device name. Every action asks first and shows up in the device's history.
 - **Live updates** as devices come and go
 
 ## Requirements
