@@ -42,7 +42,7 @@ function nodeObject(n: N): THREE.Group {
   const base = n.available ? C[n.kind] : C.poor;
   const size = SIZE[n.role] * (n.kind === "border_router" ? 1.35 : 1);
   const sphere = new THREE.Mesh(
-    new THREE.SphereGeometry(size, 32, 16),
+    new THREE.SphereGeometry(size, 24, 16),
     new THREE.MeshStandardMaterial({
       color: base,
       emissive: base,
@@ -54,12 +54,6 @@ function nodeObject(n: N): THREE.Group {
     }),
   );
   group.add(sphere);
-  // Glow
-  const glow = new THREE.Mesh(
-    new THREE.SphereGeometry(size * 1.9, 24, 12),
-    new THREE.MeshBasicMaterial({ color: base, transparent: true, opacity: 0.08, depthWrite: false }),
-  );
-  group.add(glow);
   // The leader wears a ring
   if (n.role === "leader") {
     const ring = new THREE.Mesh(
@@ -87,14 +81,20 @@ const fg = new ForceGraph3D(el, { controlType: "orbit" })
   .nodeId("id")
   .nodeThreeObject((n: object) => nodeObject(n as N))
   .nodeLabel(() => "")
-  .linkColor((l: object) => linkColor(l as L))
-  .linkOpacity(0.75)
+  // One material per link: highlighting only changes its opacity. Changing a link accessor instead
+  // makes the library rebuild every link and particle, which froze the view on hover and zoom.
+  .linkMaterial((l: object) => linkMaterial(l as L))
   .linkWidth((l: object) => ((l as L).type === "child" ? 0.35 : 0.9))
-  .linkDirectionalParticles((l: object) => ((l as L).type === "child" ? 1 : 2))
+  .linkDirectionalParticles(1)
   .linkDirectionalParticleWidth((l: object) => ((l as L).type === "child" ? 0.9 : 1.4))
   .linkDirectionalParticleSpeed((l: object) => 0.002 + 0.0015 * (linkQuality(l as L) ?? 1))
-  .linkDirectionalParticleColor((l: object) => linkColor(l as L))
+  .linkDirectionalParticleColor((l: object) => baseColor(l as L))
   .onNodeClick((n: object) => select((n as N).id, true))
+  // A device dragged somewhere stays there (also after reloading), until released in the panel
+  .onNodeDragEnd((n: object) => {
+    pin(n as N);
+    releaseControls();
+  })
   .onNodeHover((n: object | null) => hover(n as N | null))
   .onBackgroundClick(() => select(undefined));
 
@@ -112,6 +112,70 @@ fg.onEngineStop(() => {
 (fg.d3Force("charge") as any).strength(-140).distanceMax(220);
 fg.cooldownTime(6000);
 (fg.d3Force("link") as any).distance((l: L) => (l.type === "child" ? 28 : 55));
+
+// Full device pixel ratio on 2x/3x screens multiplies the pixels to draw; 1.5 still looks sharp
+fg.renderer().setPixelRatio(Math.min(devicePixelRatio, 1.5));
+
+/**
+ * After dragging a node, 3d-force-graph sends a fake pointerup (pointer id 0) to the orbit controls.
+ * They still hold the real mouse pointer from the press, crash on the fake event and stay in
+ * "button pressed" state, so the mouse wheel and rotating stop working. Swallow the fake event and
+ * put the controls back to rest ourselves.
+ */
+function releaseControls() {
+  const doc = el.ownerDocument;
+  doc.addEventListener("pointerup", (e) => !e.isTrusted && e.stopImmediatePropagation(), { capture: true, once: true });
+  const c = fg.controls() as any;
+  if (!Array.isArray(c._pointers)) return;
+  c._pointers.length = 0;
+  for (const id of Object.keys(c._pointerPositions ?? {})) delete c._pointerPositions[id];
+  c.state = -1; // NONE
+  doc.removeEventListener("pointermove", c._onPointerMove);
+  doc.removeEventListener("pointerup", c._onPointerUp);
+}
+
+// ---------- Pinned positions ----------
+
+const PIN_KEY = "threadflow.pins";
+type Pin = { x: number; y: number; z: number };
+const pins: Record<string, Pin> = (() => {
+  try {
+    return JSON.parse(localStorage.getItem(PIN_KEY) ?? "{}");
+  } catch {
+    return {};
+  }
+})();
+const savePins = () => {
+  try {
+    localStorage.setItem(PIN_KEY, JSON.stringify(pins));
+  } catch {
+    // private mode: pins last until the page is reloaded
+  }
+};
+
+function applyPin(n: N) {
+  const p = pins[n.id];
+  if (!p) return;
+  Object.assign(n, { x: p.x, y: p.y, z: p.z, fx: p.x, fy: p.y, fz: p.z });
+}
+
+function pin(n: N) {
+  const x = n.x ?? 0, y = n.y ?? 0, z = n.z ?? 0;
+  Object.assign(n, { fx: x, fy: y, fz: z });
+  pins[n.id] = { x, y, z };
+  savePins();
+  if (selected === n.id) renderPanel();
+}
+
+function unpin(n: N) {
+  delete (n as any).fx;
+  delete (n as any).fy;
+  delete (n as any).fz;
+  delete pins[n.id];
+  savePins();
+  fg.d3ReheatSimulation();
+  renderPanel();
+}
 
 const scene = fg.scene();
 scene.add(new THREE.AmbientLight(0xffffff, 0.6));
@@ -136,13 +200,31 @@ let networkView: { loading?: boolean; error?: string; info?: NetworkInfo } | und
 /** Fabric lists loaded on request, per Matter node id */
 const fabricsByNode = new Map<number, { loading?: boolean; error?: string; list?: FabricInfo[] }>();
 
-function linkColor(l: L) {
-  const c = l.type === "child" ? C.child : qualityColor(linkQuality(l));
-  const a = endId(l.source);
-  const b = endId(l.target);
-  const focus = hovered ?? selected;
-  if (focus && a !== focus && b !== focus) return "rgba(120,130,160,0.12)";
-  return c;
+const baseColor = (l: GraphLink | L) => (l.type === "child" ? C.child : qualityColor(linkQuality(l)));
+const linkKey = (l: GraphLink | L) => `${endId(l.source)}|${endId(l.target)}`;
+const LINK_OPACITY = 0.75;
+const linkMaterials = new Map<string, THREE.MeshLambertMaterial>();
+
+function linkMaterial(l: L): THREE.MeshLambertMaterial {
+  const key = linkKey(l);
+  let m = linkMaterials.get(key);
+  if (!m) {
+    m = new THREE.MeshLambertMaterial({ transparent: true, opacity: LINK_OPACITY, depthWrite: false });
+    linkMaterials.set(key, m);
+  }
+  m.color.set(baseColor(l));
+  return m;
+}
+
+/** Colors after new link values, and materials of links that are gone */
+function syncLinkMaterials(links: GraphLink[]) {
+  const keys = new Set(links.map(linkKey));
+  for (const [key, m] of linkMaterials)
+    if (!keys.has(key)) {
+      m.dispose();
+      linkMaterials.delete(key);
+    }
+  for (const l of links) linkMaterials.get(linkKey(l))?.color.set(baseColor(l));
 }
 
 function refreshStyles() {
@@ -157,8 +239,10 @@ function refreshStyles() {
       m.transparent = true;
     });
   }
-  fg.linkColor(fg.linkColor());
-  fg.linkDirectionalParticleColor(fg.linkDirectionalParticleColor());
+  for (const l of graph.links) {
+    const m = linkMaterials.get(linkKey(l));
+    if (m) m.opacity = focus && l.source !== focus && l.target !== focus ? 0.06 : LINK_OPACITY;
+  }
 }
 
 function neighborsOf(id: string) {
@@ -201,14 +285,22 @@ function update(next: Graph) {
   for (const n of next.nodes) {
     const cur = nodesById.get(n.id);
     if (!cur) {
-      nodesById.set(n.id, { ...n });
+      const fresh: N = { ...n };
+      applyPin(fresh);
+      nodesById.set(n.id, fresh);
       continue;
     }
     const before = `${cur.name}|${cur.role}|${cur.kind}|${cur.available}`;
     // drop fields that disappeared, keep simulation state (x, y, z, vx, …)
     for (const k of Object.keys(cur) as (keyof N)[]) if (!(k in n) && !/^(x|y|z|vx|vy|vz|fx|fy|fz|index|__)/.test(k)) delete cur[k];
     Object.assign(cur, n);
-    if (before !== `${cur.name}|${cur.role}|${cur.kind}|${cur.available}`) looksChanged.push(cur);
+    if (before !== `${cur.name}|${cur.role}|${cur.kind}|${cur.available}`) {
+      // A new object identity makes the library draw the node again (color, size, label)
+      const { __obj, ...rest } = cur;
+      const fresh = rest as N;
+      nodesById.set(n.id, fresh);
+      looksChanged.push(fresh);
+    }
   }
   const newKeys = new Set([...nodesById.keys(), ...next.links.map((l) => `${l.source}|${l.target}`)]);
   const structural = oldKeys.size !== newKeys.size || [...newKeys].some((k) => !oldKeys.has(k));
@@ -220,6 +312,7 @@ function update(next: Graph) {
     const byKey = new Map(next.links.map((l) => [`${l.source}|${l.target}`, l]));
     for (const l of current) Object.assign(l, byKey.get(`${endId(l.source)}|${endId(l.target)}`));
   }
+  syncLinkMaterials(next.links);
   if (selected && !nodesById.has(selected)) selected = undefined;
   focusSet = neighborsOf(hovered ?? selected ?? "");
   refreshStyles();
@@ -320,6 +413,7 @@ function renderPanel() {
       ${row(t.rloc16, n.rloc16 != null ? `0x${n.rloc16.toString(16).padStart(4, "0")}` : "", "mono")}
       ${row(t.hiddenChildren, n.hiddenChildren || "")}
     </dl>
+    ${(n as any).fx != null ? `<div class="actions"><button class="btn" id="unpin">${t.unpin}</button></div>` : ""}
     ${deviceSection(n)}
     <h3>${t.links} (${links.length})</h3>
     <ul class="rows">${links
@@ -341,6 +435,7 @@ function renderPanel() {
         : ""
     }`;
   panel.querySelector(".close")!.addEventListener("click", () => select(undefined));
+  panel.querySelector("#unpin")?.addEventListener("click", () => unpin(n));
   panel.querySelectorAll<HTMLButtonElement>("button[data-action]").forEach((b) =>
     b.addEventListener("click", () => askAction(n, b.dataset.action as ActionName)),
   );
