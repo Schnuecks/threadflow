@@ -19,6 +19,8 @@ export interface CollectorOptions {
   diagRefresh: number;
   /** How often to read the cached state (ms) */
   poll: number;
+  /** Whether management actions are allowed */
+  actions: boolean;
   log: (...args: unknown[]) => void;
 }
 
@@ -31,11 +33,11 @@ const MATTER_CANDIDATES = [
 ];
 const OTBR_PORT = 8081;
 
-type Listener = (type: "graph" | "status", data: unknown) => void;
+type Listener = (type: "graph" | "status" | "action", data: unknown) => void;
 
 export class Collector {
   graph: Graph = { networks: [], nodes: [], links: [], builtAt: 0 };
-  status: SourceStatus = { matterServer: { connected: false }, borderRouter: { connected: false } };
+  status: SourceStatus;
 
   private matter: MatterClient | undefined;
   private nodes = new Map<number, MatterNode>();
@@ -53,6 +55,18 @@ export class Collector {
 
   constructor(opts: CollectorOptions) {
     this.opts = opts;
+    this.status = { matterServer: { connected: false }, borderRouter: { connected: false }, actions: opts.actions };
+  }
+
+  /** A Matter node as the server knows it */
+  node(nodeId: number): MatterNode | undefined {
+    return this.nodes.get(nodeId);
+  }
+
+  /** Send a command to the connected Matter server */
+  async command<T = unknown>(command: string, args: Record<string, unknown>, timeout?: number): Promise<T> {
+    const matter = await this.connectMatter();
+    return matter.command<T>(command, args, timeout);
   }
 
   subscribe(fn: Listener) {
@@ -70,7 +84,7 @@ export class Collector {
     this.matter?.close();
   }
 
-  private emit(type: "graph" | "status", data: unknown) {
+  emit(type: "graph" | "status" | "action", data: unknown) {
     for (const fn of this.listeners) fn(type, data);
   }
 

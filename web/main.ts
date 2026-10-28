@@ -2,7 +2,7 @@ import ForceGraph3D from "3d-force-graph";
 import * as THREE from "three";
 import SpriteText from "three-spritetext";
 import { forceX, forceY, forceZ } from "d3-force-3d";
-import type { Graph, GraphLink, GraphNode, Role, SourceStatus } from "../src/shared/graph.ts";
+import type { ActionRecord, Graph, GraphLink, GraphNode, Role, SourceStatus } from "../src/shared/graph.ts";
 import { lang, t } from "./i18n.ts";
 
 // ---------- Look ----------
@@ -129,6 +129,7 @@ const nodesById = new Map<string, N>();
 let selected: string | undefined;
 let hovered: string | undefined;
 let focusSet = new Set<string>();
+let actionLog: ActionRecord[] = [];
 
 function linkColor(l: L) {
   const c = l.type === "child" ? C.child : qualityColor(linkQuality(l));
@@ -309,6 +310,7 @@ function renderPanel() {
       ${row(t.rloc16, n.rloc16 != null ? `0x${n.rloc16.toString(16).padStart(4, "0")}` : "", "mono")}
       ${row(t.hiddenChildren, n.hiddenChildren || "")}
     </dl>
+    ${deviceSection(n)}
     <h3>${t.links} (${links.length})</h3>
     <ul class="rows">${links
       .map(({ other, l, qin, qout }) => {
@@ -329,6 +331,109 @@ function renderPanel() {
         : ""
     }`;
   panel.querySelector(".close")!.addEventListener("click", () => select(undefined));
+  panel.querySelectorAll<HTMLButtonElement>("button[data-action]").forEach((b) =>
+    b.addEventListener("click", () => askAction(n, b.dataset.action as ActionName)),
+  );
+}
+
+// ---------- Device details and actions ----------
+
+type ActionName = "identify" | "rename" | "interview" | "ping";
+
+function deviceSection(n: N): string {
+  if (n.matterNodeId == null) return "";
+  const d = n.device ?? {};
+  const row = (k: string, v: unknown) => (v == null || v === "" ? "" : `<dt>${k}</dt><dd>${esc(v)}</dd>`);
+  const allowed = status?.actions !== false;
+  const busy = actionLog.some((a) => a.pending && a.matterNodeId === n.matterNodeId);
+  const btn = (action: ActionName, label: string, enabled = true, title = "") =>
+    `<button class="btn" data-action="${action}" ${!allowed || busy || !enabled ? "disabled" : ""} title="${esc(allowed ? title : t.readOnly)}">${label}</button>`;
+  const history = actionLog.filter((a) => a.matterNodeId === n.matterNodeId).slice(0, 5);
+  return `
+    <h3>${t.device}</h3>
+    <dl>
+      ${row(t.software, d.softwareVersion)}
+      ${row(t.hardware, d.hardwareVersion)}
+      ${row(t.channel, d.channel)}
+      ${row(t.rebootCount, d.rebootCount)}
+      ${row(t.bootReason, d.bootReason ? (t.bootReasons[d.bootReason] ?? d.bootReason) : undefined)}
+      ${row(t.networkFaults, d.networkFaults?.map((f) => t.faults[f] ?? f).join(", "))}
+    </dl>
+    <h3>${t.actions}</h3>
+    <div class="actions">
+      ${btn("identify", t.identify, d.identifyEndpoint != null && n.available, d.identifyEndpoint == null ? t.noIdentify : "")}
+      ${btn("rename", t.rename, n.available)}
+      ${btn("interview", t.interview, n.available)}
+      ${btn("ping", t.ping)}
+    </div>
+    ${
+      history.length
+        ? `<h3>${t.history}</h3><ul class="rows history" style="margin-bottom:18px">${history
+            .map(
+              (a) =>
+                `<li><span class="name">${actionLabel(a.action)}${a.detail ? ` · <span class="muted">${esc(a.detail)}</span>` : ""}</span><span class="val small ${a.pending ? "" : a.ok ? "q3" : "q1"}" title="${esc(a.error ?? "")}">${a.pending ? t.running : a.ok ? t.done : t.failed} · ${fmtTime(a.at)}</span></li>`,
+            )
+            .join("")}</ul>`
+        : ""
+    }`;
+}
+
+const actionLabel = (a: string) => ({ identify: t.identify, rename: t.rename, interview: t.interview, ping: t.ping })[a] ?? a;
+
+const dialog = document.getElementById("dialog") as HTMLDialogElement;
+
+/** Explain what an action does and run it once confirmed */
+function askAction(n: N, action: ActionName) {
+  const text = {
+    identify: t.identifyText(n.name),
+    rename: t.renameText,
+    interview: t.interviewText(n.name),
+    ping: t.pingText(n.name),
+  }[action];
+  dialog.innerHTML = `
+    <form method="dialog">
+      <h2>${actionLabel(action)} – ${esc(n.name)}</h2>
+      <p>${esc(text)}</p>
+      ${action === "rename" ? `<input name="label" maxlength="32" required value="${esc(n.device?.label || n.name)}" />` : ""}
+      <div class="buttons">
+        <button class="btn" value="cancel" formnovalidate>${t.cancel}</button>
+        <button class="btn primary" value="ok">${t.confirm}</button>
+      </div>
+    </form>`;
+  const input = dialog.querySelector("input");
+  dialog.onclose = () => {
+    if (dialog.returnValue !== "ok") return;
+    void runAction({ action, nodeId: n.matterNodeId!, label: input?.value, seconds: action === "identify" ? 10 : undefined });
+  };
+  dialog.returnValue = "";
+  dialog.showModal();
+  input?.select();
+}
+
+async function runAction(body: { action: ActionName; nodeId: number; label?: string; seconds?: number }) {
+  try {
+    const res = await fetch("api/actions", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+    const r = await res.json();
+    if (res.ok) toast(`${actionLabel(body.action)}: ${t.done}${r.detail && body.action === "ping" ? ` (${r.detail})` : ""}`, true);
+    else toast(`${actionLabel(body.action)}: ${r.error ?? t.failed}`, false);
+  } catch (e) {
+    toast(`${actionLabel(body.action)}: ${(e as Error).message}`, false);
+  }
+}
+
+function toast(text: string, ok: boolean) {
+  const el = document.createElement("div");
+  el.className = `toast ${ok ? "ok" : "err"}`;
+  el.textContent = text;
+  document.getElementById("toasts")!.append(el);
+  setTimeout(() => el.remove(), 6000);
+}
+
+function onAction(record: ActionRecord) {
+  const i = actionLog.findIndex((a) => a.id === record.id);
+  if (i >= 0) actionLog[i] = record;
+  else actionLog.unshift(record);
+  if (selected && nodesById.get(selected)?.matterNodeId === record.matterNodeId) renderPanel();
 }
 
 // Clicking a device in a list selects it
@@ -362,6 +467,7 @@ search.addEventListener("keydown", (e) => {
   if (hit) select(hit.id, true);
 });
 addEventListener("keydown", (e) => {
+  if (dialog.open) return;
   if (e.key === "Escape") select(undefined);
   if (e.key === "/" && document.activeElement !== search) {
     e.preventDefault();
@@ -379,3 +485,8 @@ events.addEventListener("status", (e) => {
   status = JSON.parse((e as MessageEvent).data);
   renderStatus();
 });
+events.addEventListener("actions", (e) => {
+  actionLog = JSON.parse((e as MessageEvent).data);
+  renderPanel();
+});
+events.addEventListener("action", (e) => onAction(JSON.parse((e as MessageEvent).data)));

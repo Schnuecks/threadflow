@@ -22,6 +22,20 @@ export interface GraphNode {
   model?: string;
   /** End devices attached to this router that no other node accounts for */
   hiddenChildren?: number;
+  /** From the Matter device itself */
+  device?: {
+    label?: string;
+    softwareVersion?: string;
+    hardwareVersion?: string;
+    rebootCount?: number;
+    /** General Diagnostics BootReason (0 unspecified … 6 software reset) */
+    bootReason?: number;
+    channel?: number;
+    /** Thread Network Diagnostics ActiveNetworkFaultsList (1 link down, 2 hardware, 3 network jammed) */
+    networkFaults?: number[];
+    /** Endpoint with the Identify cluster, if any */
+    identifyEndpoint?: number;
+  };
   counters?: {
     rxErrors?: number;
     txErrors?: number;
@@ -64,8 +78,24 @@ export interface Graph {
   builtAt: number;
 }
 
+/** A management action and its outcome, newest first in /api/actions */
+export interface ActionRecord {
+  id: number;
+  at: number;
+  action: string;
+  matterNodeId: number;
+  nodeName: string;
+  detail?: string;
+  ok?: boolean;
+  error?: string;
+  /** Still running */
+  pending?: boolean;
+}
+
 /** Connection state of the data sources, shown in the header. */
 export interface SourceStatus {
   matterServer: { url?: string; connected: boolean; version?: string; error?: string };
   borderRouter: { url?: string; connected: boolean; error?: string };
+  /** false when the server runs with READ_ONLY=true */
+  actions: boolean;
 }

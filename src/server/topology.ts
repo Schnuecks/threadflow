@@ -96,6 +96,33 @@ export function ip6(s: string): string {
 
 export const isThreadNode = (n: MatterNode) => n.attributes[ATTR_ROLE] != null;
 
+/** Lowest endpoint that has the Identify cluster (attribute `<ep>/3/0`) */
+export function identifyEndpoint(n: MatterNode): number | undefined {
+  const eps = Object.keys(n.attributes)
+    .map((k) => /^(\d+)\/3\/0$/.exec(k))
+    .filter((m): m is RegExpExecArray => m !== null)
+    .map((m) => Number(m[1]));
+  return eps.length ? Math.min(...eps) : undefined;
+}
+
+const num = (v: unknown) => (typeof v === "number" ? v : undefined);
+const str = (v: unknown) => (typeof v === "string" && v.trim() ? v.trim() : undefined);
+
+export function deviceDetails(n: MatterNode): GraphNode["device"] {
+  const a = n.attributes;
+  const faults = a["0/53/62"];
+  return {
+    label: typeof a[ATTR_LABEL] === "string" ? String(a[ATTR_LABEL]) : undefined,
+    softwareVersion: str(a["0/40/10"]),
+    hardwareVersion: str(a["0/40/8"]),
+    rebootCount: num(a["0/51/1"]),
+    bootReason: num(a["0/51/4"]),
+    channel: num(a["0/53/0"]),
+    networkFaults: Array.isArray(faults) && faults.length ? faults.filter((f): f is number => typeof f === "number") : undefined,
+    identifyEndpoint: identifyEndpoint(n),
+  };
+}
+
 export function matterName(n: MatterNode): string {
   const label = String(n.attributes[ATTR_LABEL] ?? "").trim();
   if (label) return label;
@@ -187,6 +214,7 @@ export function buildGraph(input: TopologyInput): Graph {
         vendor: br?.vendorName ?? r.vendorName,
         model: br?.modelName ?? r.vendorModel,
         matterNodeId: mn?.node_id,
+        device: mn ? deviceDetails(mn) : undefined,
         counters: {
           rxErrors: r.macCounters?.ifInErrors,
           txErrors: r.macCounters?.ifOutErrors,
@@ -275,6 +303,7 @@ export function buildGraph(input: TopologyInput): Graph {
       role: sleepy ? "sleepy_end_device" : matterRole === "router" || matterRole === "leader" || !matterRole ? "unknown" : matterRole,
       available: n.available,
       matterNodeId: n.node_id,
+      device: deviceDetails(n),
       vendor: n.attributes[ATTR_VENDOR] != null ? String(n.attributes[ATTR_VENDOR]) : undefined,
       model: n.attributes[ATTR_PRODUCT] != null ? String(n.attributes[ATTR_PRODUCT]) : undefined,
     });

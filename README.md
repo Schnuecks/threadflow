@@ -10,6 +10,7 @@
 - **Link quality at a glance:** green, amber and red links from the Thread route tables, with the signal strength (dBm) and frame error rate the Matter devices report
 - **Every device:** role, extended address, RLOC16, Matter node, vendor and error counters in the side panel
 - **The weakest links** of the whole network in one list
+- **Device actions:** identify a device (it blinks or beeps), set the name stored in the device, re-interview it, ping it. Every action asks first and shows up in the device's history.
 - **Live updates** as devices come and go
 
 ## Requirements
@@ -31,14 +32,15 @@ Open `http://<host>:8080`. ThreadFlow looks for the Matter server on its usual a
 | `OTBR_URL` | found automatically | REST API of the OpenThread border router, e.g. `http://192.168.1.10:8081` |
 | `DIAG_REFRESH_SECONDS` | `300` | How often to query the Thread diagnostics over the radio |
 | `PORT` | `8080` | Port of the web interface |
+| `READ_ONLY` | `false` | `true` turns off all device actions |
 
 A Compose example is in [compose.example.yml](compose.example.yml).
 
-ThreadFlow has no login of its own. Run it in your home network or behind a reverse proxy with authentication.
+ThreadFlow has no login of its own. Run it in your home network or behind a reverse proxy with authentication, or set `READ_ONLY=true`.
 
 ## How it works
 
-ThreadFlow only reads. The Matter server's Thread diagnostics give the routers and their links, the Matter devices give names, availability and their neighbor tables. To keep radio traffic low, fresh diagnostics are only requested every five minutes, and sleepy devices are never polled.
+Apart from the actions you start yourself, ThreadFlow only reads. The Matter server's Thread diagnostics give the routers and their links, the Matter devices give names, availability and their neighbor tables. To keep radio traffic low, fresh diagnostics are only requested every five minutes, and sleepy devices are never polled.
 
 ## Development
 
