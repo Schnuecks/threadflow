@@ -101,17 +101,29 @@ async function postAction(req: http.IncomingMessage, res: http.ServerResponse) {
       seconds: body.seconds,
       fabricIndex: body.fabricIndex,
       confirm: body.confirm,
+      code: body.code,
     };
     const { record, data } = await actions.run(request);
     json(res, record.ok ? 200 : 502, data ? { ...record, window: data } : record);
   } catch (e) {
-    json(res, e instanceof ActionError ? e.status : 500, { error: (e as Error).message });
+    json(res, e instanceof ActionError ? e.status : 500, { error: (e as Error).message, reason: (e as ActionError).reason });
+  }
+}
+
+async function postParseCode(req: http.IncomingMessage, res: http.ServerResponse) {
+  if (!sameOrigin(req)) return json(res, 403, { error: "cross-origin request refused" });
+  try {
+    const body = await readJson(req);
+    json(res, 200, await actions.parseCode(body.code));
+  } catch (e) {
+    json(res, e instanceof ActionError ? e.status : 500, { error: (e as Error).message, reason: (e as ActionError).reason });
   }
 }
 
 const server = http.createServer((req, res) => {
   const url = new URL(req.url ?? "/", "http://localhost");
   if (url.pathname === "/api/actions" && req.method === "POST") return void postAction(req, res);
+  if (url.pathname === "/api/parse-code" && req.method === "POST") return void postParseCode(req, res);
   if (req.method !== "GET") return json(res, 405, { error: "method not allowed" });
   const fabrics = /^\/api\/nodes\/(\d+)\/fabrics$/.exec(url.pathname);
   if (fabrics)

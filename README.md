@@ -12,11 +12,14 @@
 - **The weakest links** of the whole network in one list
 - **Device actions:** identify a device (it blinks or beeps), set the name stored in the device, re-interview it, ping it. See which controllers (fabrics) a device belongs to, share it with another controller via setup code and QR code, or remove a controller. The Matter server's own fabric cannot be removed, and removing one asks you to type the device name. Every action asks first and shows up in the device's history.
 - **Live updates** as devices come and go
+- **Add devices:** type or paste the setup code, or scan the QR code with the camera. ThreadFlow checks the code first, tells you what it needs (a button press, the vendor's app, Bluetooth), hands the Thread network credentials from the border router to the Matter server when they are missing, and names the device right away.
 
 ## Requirements
 
 - The [matter.js server](https://github.com/matter-js/matterjs-server) with a Thread network. It provides the Thread diagnostics; with the older python-matter-server ThreadFlow only sees the Matter devices, not the routers between them.
 - Optional: the REST API of an **OpenThread border router** (port 8081)
+- To add brand-new devices: Bluetooth on the Matter server (matter.js server: `BLUETOOTH_ADAPTER`). Devices shared from another app (Apple Home, Google Home, …) are added over the network without it.
+- Scanning QR codes needs HTTPS (or localhost), as browsers only allow the camera there
 
 ## Quick start
 

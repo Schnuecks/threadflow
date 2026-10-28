@@ -3,7 +3,7 @@ import * as THREE from "three";
 import SpriteText from "three-spritetext";
 import { forceX, forceY, forceZ } from "d3-force-3d";
 import { renderSVG } from "uqr";
-import type { ActionRecord, CommissioningWindow, FabricInfo, Graph, GraphLink, GraphNode, Role, SourceStatus } from "../src/shared/graph.ts";
+import type { ActionRecord, CommissioningWindow, FabricInfo, ParsedCode, Graph, GraphLink, GraphNode, Role, SourceStatus } from "../src/shared/graph.ts";
 import { lang, t } from "./i18n.ts";
 
 // ---------- Look ----------
@@ -231,6 +231,9 @@ const fmtTime = (ms?: number) => (ms ? new Date(ms).toLocaleTimeString(lang, { h
 
 function renderStatus() {
   const s = status;
+  const add = document.getElementById("add") as HTMLButtonElement;
+  add.textContent = `+ ${t.addDevice}`;
+  add.hidden = !s?.actions || !s.matterServer.connected;
   const chip = (label: string, ok: boolean, title: string) =>
     `<span class="chip ${ok ? "ok" : ""}" title="${esc(title)}">${esc(label)}</span>`;
   document.getElementById("sources")!.innerHTML = s
@@ -348,7 +351,7 @@ function renderPanel() {
 
 // ---------- Device details and actions ----------
 
-type ActionName = "identify" | "rename" | "interview" | "ping" | "remove_fabric" | "open_window";
+type ActionName = "identify" | "rename" | "interview" | "ping" | "remove_fabric" | "open_window" | "commission";
 
 function deviceSection(n: N): string {
   if (n.matterNodeId == null) return "";
@@ -390,7 +393,15 @@ function deviceSection(n: N): string {
 }
 
 const actionLabel = (a: string) =>
-  ({ identify: t.identify, rename: t.rename, interview: t.interview, ping: t.ping, remove_fabric: t.removeFabricTitle, open_window: t.openWindow })[a] ?? a;
+  ({
+    identify: t.identify,
+    rename: t.rename,
+    interview: t.interview,
+    ping: t.ping,
+    remove_fabric: t.removeFabricTitle,
+    open_window: t.openWindow,
+    commission: t.addDevice,
+  })[a] ?? a;
 
 const fabricName = (f: FabricInfo) =>
   f.own ? (f.label ? `„${f.label}“` : t.matterServer) : [f.vendorName ?? `Vendor 0x${f.vendorId.toString(16).padStart(4, "0")}`, f.label ? `„${f.label}“` : ""].filter(Boolean).join(" ");
@@ -489,6 +500,7 @@ function askAction(n: N, action: ActionName) {
     ping: t.pingText(n.name),
     open_window: t.openWindowText(n.name),
     remove_fabric: "",
+    commission: "",
   }[action];
   dialog.innerHTML = `
     <form method="dialog">
@@ -587,6 +599,186 @@ addEventListener("keydown", (e) => {
     search.focus();
   }
 });
+
+// ---------- Adding devices ----------
+
+const vendorNames: Record<number, string> = { 0x117c: "IKEA", 0x115f: "Aqara", 0x100b: "Philips Hue", 0x1349: "Apple", 0x1217: "Amazon", 0x6006: "Google" };
+let scanStop: (() => void) | undefined;
+
+function askCommission() {
+  const bluetooth = status?.matterServer.bluetooth;
+  const camera = window.isSecureContext && !!navigator.mediaDevices?.getUserMedia;
+  dialog.innerHTML = `
+    <form method="dialog" id="add-form">
+      <h2>${t.addTitle}</h2>
+      <p>${t.addText}</p>
+      <input name="code" autocomplete="off" spellcheck="false" placeholder="${esc(t.codePlaceholder)}" />
+      ${camera ? `<div class="actions" style="margin-top:-6px"><button type="button" class="btn" id="scan">${t.scan}</button></div>` : ""}
+      <video class="scanner" playsinline muted hidden></video>
+      <div id="code-info"></div>
+      ${
+        bluetooth
+          ? ""
+          : `<div class="note warn"><details><summary>${t.bluetoothOff} ${t.sharedOk}</summary><p style="margin:8px 0 0">${t.bluetoothHelp}</p></details></div>`
+      }
+      <input name="name" maxlength="32" autocomplete="off" placeholder="${esc(t.namePlaceholder)}" />
+      <div class="buttons">
+        <button class="btn" value="cancel" formnovalidate>${t.cancel}</button>
+        <button class="btn primary" value="ok" disabled>${t.start}</button>
+      </div>
+    </form>`;
+  const code = dialog.querySelector<HTMLInputElement>('input[name="code"]')!;
+  const name = dialog.querySelector<HTMLInputElement>('input[name="name"]')!;
+  const ok = dialog.querySelector<HTMLButtonElement>('button[value="ok"]')!;
+  const info = dialog.querySelector<HTMLElement>("#code-info")!;
+  let parsed: ParsedCode | undefined;
+  let seq = 0;
+
+  const check = async () => {
+    const mine = ++seq;
+    parsed = undefined;
+    ok.disabled = true;
+    const value = code.value.trim();
+    if (!value) return (info.innerHTML = "");
+    // only ask the server once the code looks complete
+    if (!/^MT:[0-9A-Z.\-]{19,}$/i.test(value) && !/^\d{11}$|^\d{21}$/.test(value.replace(/[\s-]/g, ""))) return (info.innerHTML = "");
+    const res = await fetch("api/parse-code", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ code: value }) });
+    const body = await res.json();
+    if (mine !== seq) return;
+    if (!res.ok) return (info.innerHTML = `<div class="note err">${esc(t.reasons[body.reason] ?? body.error)}</div>`);
+    parsed = body as ParsedCode;
+    const lines = [
+      `<b>${t.recognized}</b>${parsed.vendorId ? ` · ${t.vendor} ${esc(vendorNames[parsed.vendorId] ?? `0x${parsed.vendorId.toString(16).padStart(4, "0")}`)}` : ""}`,
+      parsed.count > 1 ? t.severalDevices(parsed.count) : "",
+      parsed.flowType === 1 ? t.flowUserIntent : "",
+      parsed.flowType === 2 ? t.flowCustom : "",
+      parsed.bluetoothOnly ? (bluetooth ? t.needsBluetooth : t.reasons["bluetooth-needed"]) : "",
+    ].filter(Boolean);
+    const blocked = parsed.flowType === 2 || (parsed.bluetoothOnly && !bluetooth);
+    info.innerHTML = `<div class="note ${blocked ? "warn" : "ok"}">${lines.join("<br>")}</div>`;
+    ok.disabled = Boolean(blocked);
+  };
+  code.addEventListener("input", () => void check());
+
+  dialog.querySelector("#scan")?.addEventListener("click", async (e) => {
+    const btn = e.currentTarget as HTMLButtonElement;
+    if (scanStop) return scanStop();
+    try {
+      const video = dialog.querySelector<HTMLVideoElement>("video")!;
+      scanStop = await scanQr(video, (text) => {
+        code.value = text;
+        scanStop?.();
+        void check();
+      });
+      btn.textContent = t.stopScan;
+      const stop = scanStop;
+      scanStop = () => {
+        stop();
+        scanStop = undefined;
+        btn.textContent = t.scan;
+      };
+    } catch {
+      info.innerHTML = `<div class="note err">${t.cameraFailed}</div>`;
+    }
+  });
+
+  dialog.onclose = () => {
+    scanStop?.();
+    if (dialog.returnValue !== "ok" || !parsed) return;
+    void commission(code.value.trim(), name.value.trim());
+  };
+  dialog.returnValue = "";
+  dialog.showModal();
+  code.focus();
+}
+
+/** Read QR codes from the camera: the browser's BarcodeDetector where there is one, jsQR otherwise */
+async function scanQr(video: HTMLVideoElement, found: (text: string) => void): Promise<() => void> {
+  const stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: "environment" } });
+  video.srcObject = stream;
+  video.hidden = false;
+  await video.play();
+  const Detector = (window as any).BarcodeDetector;
+  const detector = Detector ? new Detector({ formats: ["qr_code"] }) : undefined;
+  // jsQR is CommonJS: depending on the bundler the function sits on default or default.default
+  type JsQr = (data: Uint8ClampedArray, width: number, height: number) => { data: string } | null;
+  const mod: any = detector ? undefined : await import("jsqr");
+  const jsQR: JsQr | undefined = mod && (typeof mod.default === "function" ? mod.default : mod.default?.default);
+  const canvas = document.createElement("canvas");
+  let running = true;
+  const loop = async () => {
+    if (!running) return;
+    try {
+      let text: string | undefined;
+      if (detector) text = (await detector.detect(video))[0]?.rawValue;
+      else if (video.videoWidth) {
+        canvas.width = video.videoWidth;
+        canvas.height = video.videoHeight;
+        const ctx = canvas.getContext("2d", { willReadFrequently: true })!;
+        ctx.drawImage(video, 0, 0);
+        text = jsQR!(ctx.getImageData(0, 0, canvas.width, canvas.height).data, canvas.width, canvas.height)?.data;
+      }
+      if (text?.startsWith("MT:")) return found(text);
+    } catch {
+      // next frame
+    }
+    setTimeout(loop, 200);
+  };
+  void loop();
+  return () => {
+    running = false;
+    stream.getTracks().forEach((track) => track.stop());
+    video.hidden = true;
+  };
+}
+
+async function commission(code: string, name: string) {
+  dialog.innerHTML = `
+    <form method="dialog">
+      <h2>${t.commissioning}</h2>
+      <div class="spinner"></div>
+      <p>${t.commissioningText} <b id="elapsed">0:00</b></p>
+    </form>`;
+  const started = Date.now();
+  const out = dialog.querySelector("#elapsed")!;
+  const timer = setInterval(() => {
+    const s = Math.round((Date.now() - started) / 1000);
+    out.textContent = `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
+  }, 1000);
+  dialog.onclose = null;
+  dialog.oncancel = (e) => e.preventDefault(); // stays open until the result is in
+  dialog.showModal();
+  let body: any;
+  try {
+    const res = await fetch("api/actions", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "commission", code, label: name }) });
+    body = await res.json();
+  } catch (e) {
+    body = { ok: false, error: (e as Error).message };
+  }
+  clearInterval(timer);
+  dialog.oncancel = null;
+  const success = body.ok === true;
+  const message = success ? t.added(name || body.nodeName) : (t.reasons[body.reason] ?? body.error ?? t.failed);
+  dialog.innerHTML = `
+    <form method="dialog">
+      <h2>${success ? t.done : t.failed}</h2>
+      <div class="note ${success ? "ok" : "err"}">${esc(message)}${body.detail ? `<br><span class="muted">${esc(body.detail)}</span>` : ""}</div>
+      ${!success && body.reason === "not-discovered" && !status?.matterServer.bluetooth ? `<p class="small">${t.bluetoothHelp}</p>` : ""}
+      <div class="buttons"><button class="btn primary" value="ok">OK</button></div>
+    </form>`;
+  if (success) {
+    // jump to the new device as soon as it shows up in the graph
+    const nodeId = body.matterNodeId;
+    const waitFor = Date.now() + 120_000;
+    const poll = setInterval(() => {
+      const n = graph.nodes.find((x) => x.matterNodeId === nodeId);
+      if (n || Date.now() > waitFor) clearInterval(poll);
+      if (n) select(n.id, true);
+    }, 1000);
+  }
+}
+
+document.getElementById("add")!.addEventListener("click", askCommission);
 
 // ---------- Live data ----------
 
