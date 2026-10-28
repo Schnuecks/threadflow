@@ -6,6 +6,7 @@
 
 ## Was du siehst
 
+- **Zum Staunen gebaut:** leuchtende Geräte und Verbindungen, ein Sternenfeld, holografische Ringe für die Ebenen und ein Knopf *Auseinander* (oder `E`), der das Netz auseinandersprengt, damit jede einzelne Verbindung sichtbar wird. Die Effekte lassen sich für langsame Geräte abschalten; gezogene Geräte bleiben, wo du sie loslässt
 - **Das Netz in Ebenen:** Border Router oben, das Router-Rückgrat in der Mitte, Endgeräte und schlafende Sensoren unten
 - **Linkqualität auf einen Blick:** grüne, gelbe und rote Verbindungen aus den Thread-Routingtabellen, dazu Signalstärke (dBm) und Fehlerrate, die die Matter-Geräte melden
 - **Jedes Gerät:** Rolle, erweiterte Adresse, RLOC16, Matter-Knoten, Hersteller und Fehlerzähler im Seitenfeld
