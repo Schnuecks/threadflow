@@ -58,6 +58,30 @@ export class Collector {
     this.status = { matterServer: { connected: false }, borderRouter: { connected: false }, actions: opts.actions };
   }
 
+  private serverStatus(client: MatterClient): SourceStatus["matterServer"] {
+    return {
+      url: client.url,
+      connected: true,
+      version: client.info?.sdk_version,
+      bluetooth: Boolean(client.info?.bluetooth_enabled || client.info?.ble_proxy_enabled),
+      threadCredentials: client.info?.thread_credentials_set,
+    };
+  }
+
+  /** The Matter server learned the Thread credentials: show it without reconnecting */
+  threadCredentialsSet() {
+    if (this.matter?.info) this.matter.info.thread_credentials_set = true;
+    if (this.matter?.connected) this.setStatus({ matterServer: this.serverStatus(this.matter) });
+  }
+
+  get serverInfo() {
+    return this.matter?.connected ? this.matter.info : undefined;
+  }
+
+  get borderRouterUrl() {
+    return this.status.borderRouter.connected ? this.status.borderRouter.url : undefined;
+  }
+
   /** A Matter node as the server knows it */
   node(nodeId: number): MatterNode | undefined {
     return this.nodes.get(nodeId);
@@ -130,7 +154,7 @@ export class Collector {
         this.nodes = new Map(nodes.map((n) => [n.node_id, n]));
         this.matter = client;
         this.opts.log(`Matter server ${url}: ${client.info?.sdk_version ?? "connected"}, ${nodes.length} nodes`);
-        this.setStatus({ matterServer: { url, connected: true, version: client.info?.sdk_version } });
+        this.setStatus({ matterServer: this.serverStatus(client) });
         return client;
       } catch (e) {
         client.close();

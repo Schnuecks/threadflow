@@ -6,6 +6,8 @@ export interface ServerInfo {
   sdk_version?: string;
   schema_version?: number;
   thread_credentials_set?: boolean;
+  bluetooth_enabled?: boolean;
+  ble_proxy_enabled?: boolean;
 }
 
 type EventHandler = (event: string, data: unknown) => void;
@@ -80,7 +82,8 @@ export class MatterClient {
         const p = msg.message_id !== undefined && this.pending.get(msg.message_id);
         if (!p) return;
         this.pending.delete(msg.message_id);
-        if (msg.error_code !== undefined) p.reject(new Error(`${msg.error_code}: ${msg.details ?? "error"}`));
+        if (msg.error_code !== undefined)
+          p.reject(Object.assign(new Error(`${msg.error_code}: ${msg.details ?? "error"}`), { reason: msg.reason as string | undefined }));
         else p.resolve(msg.result);
       };
     });

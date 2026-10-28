@@ -18,6 +18,7 @@
   "dependencies": {
     "3d-force-graph": "1.80.1",
     "d3-force-3d": "3.0.6",
+    "jsqr": "1.4.0",
     "three": "0.186.1",
     "three-spritetext": "1.10.0",
     "uqr": "0.1.3"

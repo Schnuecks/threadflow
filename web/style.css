@@ -527,6 +527,59 @@ dd {
   height: 196px;
 }
 
+#add {
+  white-space: nowrap;
+}
+
+.note {
+  margin: 0 0 14px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid var(--line);
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+.note.warn {
+  border-color: color-mix(in srgb, var(--fair) 50%, transparent);
+}
+
+.note.ok {
+  border-color: color-mix(in srgb, var(--good) 40%, transparent);
+}
+
+.note.err {
+  border-color: color-mix(in srgb, var(--poor) 60%, transparent);
+}
+
+.note details summary {
+  cursor: pointer;
+}
+
+.scanner {
+  width: 100%;
+  margin: 0 0 14px;
+  border-radius: 10px;
+  background: #000;
+}
+
+.spinner {
+  width: 36px;
+  height: 36px;
+  margin: 8px auto 16px;
+  border-radius: 50%;
+  border: 3px solid var(--line);
+  border-top-color: var(--accent);
+  animation: spin 0.9s linear infinite;
+}
+
+@keyframes spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
 .history li {
   cursor: default;
 }

@@ -103,6 +103,19 @@ export interface CommissioningWindow {
   until: number;
 }
 
+/** A setup code as the Matter server decodes it, without contacting the device */
+export interface ParsedCode {
+  type: "qr" | "manual";
+  vendorId?: number;
+  productId?: number;
+  /** 0 standard, 1 user intent (press a button first), 2 custom (the vendor's app is needed first) */
+  flowType?: number;
+  /** The device can only be found over Bluetooth (from the QR code's discovery capabilities) */
+  bluetoothOnly?: boolean;
+  /** Several devices in one QR code */
+  count: number;
+}
+
 /** A management action and its outcome, newest first in /api/actions */
 export interface ActionRecord {
   id: number;
@@ -113,13 +126,24 @@ export interface ActionRecord {
   detail?: string;
   ok?: boolean;
   error?: string;
+  /** Machine-readable cause of a failure, e.g. `not-discovered` or `bluetooth-needed` */
+  reason?: string;
   /** Still running */
   pending?: boolean;
 }
 
 /** Connection state of the data sources, shown in the header. */
 export interface SourceStatus {
-  matterServer: { url?: string; connected: boolean; version?: string; error?: string };
+  matterServer: {
+    url?: string;
+    connected: boolean;
+    version?: string;
+    error?: string;
+    /** The Matter server can reach new devices over Bluetooth */
+    bluetooth?: boolean;
+    /** The Matter server knows the Thread network credentials */
+    threadCredentials?: boolean;
+  };
   borderRouter: { url?: string; connected: boolean; error?: string };
   /** false when the server runs with READ_ONLY=true */
   actions: boolean;

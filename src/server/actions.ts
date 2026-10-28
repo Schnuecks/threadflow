@@ -1,11 +1,12 @@
 // Management actions on single Matter devices. Each one is checked first, then sent to the Matter
 // server, and recorded with its outcome. Nothing here restarts the Matter server or removes a node.
 
-import type { ActionRecord, CommissioningWindow, FabricInfo } from "../shared/graph.ts";
+import type { ActionRecord, CommissioningWindow, FabricInfo, ParsedCode } from "../shared/graph.ts";
+import { otbrActiveDataset } from "./otbr.ts";
 import type { Collector } from "./collector.ts";
 import { identifyEndpoint, isThreadNode, matterName, type MatterNode } from "./topology.ts";
 
-export type ActionName = "identify" | "rename" | "interview" | "ping" | "remove_fabric" | "open_window";
+export type ActionName = "identify" | "rename" | "interview" | "ping" | "remove_fabric" | "open_window" | "commission";
 
 export interface ActionRequest {
   action: ActionName;
@@ -18,6 +19,8 @@ export interface ActionRequest {
   fabricIndex?: number;
   /** remove_fabric: the device name, typed by the user */
   confirm?: string;
+  /** commission: QR code payload (MT:…) or manual pairing code */
+  code?: string;
 }
 
 // Operational Credentials cluster (0/62)
@@ -73,10 +76,43 @@ const LABEL_MAX_BYTES = 32;
 
 export class ActionError extends Error {
   status: number;
-  constructor(message: string, status = 400) {
+  reason?: string;
+  constructor(message: string, status = 400, reason?: string) {
     super(message);
     this.status = status;
+    this.reason = reason;
   }
+}
+
+/** QR payload as is, a manual code without spaces and dashes; anything else is refused */
+export function normalizeCode(code: unknown): string {
+  const raw = String(code ?? "").trim();
+  if (/^MT:[0-9A-Z.\-]+$/i.test(raw)) return "MT:" + raw.slice(3).toUpperCase();
+  const digits = raw.replace(/[\s-]/g, "");
+  if (/^\d{11}$|^\d{21}$/.test(digits)) return digits;
+  throw new ActionError("enter the 11 or 21 digit setup code or the QR code (MT:…)", 400, "invalid-payload");
+}
+
+// Discovery capabilities in a QR code (Matter core spec, 5.1.1.6)
+const CAP_BLE = 1 << 1;
+const CAP_ON_NETWORK = 1 << 2;
+
+/** Result of the Matter server's parse_onboarding_payload, reduced to what the UI needs */
+export function toParsedCode(r: any): ParsedCode {
+  if (r?.type === "qr") {
+    const p = (r.payloads ?? []) as { vendor_id?: number; product_id?: number; flow_type?: number; discovery_capabilities?: number }[];
+    const first = p[0] ?? {};
+    const caps = first.discovery_capabilities ?? 0;
+    return {
+      type: "qr",
+      vendorId: first.vendor_id,
+      productId: first.product_id,
+      flowType: first.flow_type,
+      bluetoothOnly: Boolean(caps & CAP_BLE) && !(caps & CAP_ON_NETWORK),
+      count: p.length,
+    };
+  }
+  return { type: "manual", vendorId: r?.vendor_id, productId: r?.product_id, count: 1 };
 }
 
 /** Check a request against the node it targets; returns the arguments for the Matter server */
@@ -179,8 +215,79 @@ export class Actions {
     return parseFabrics(r?.[ATTR_FABRICS], ownFabricIndex(node));
   }
 
+  /** Decode a setup code without contacting the device */
+  async parseCode(code: unknown): Promise<ParsedCode> {
+    const normalized = normalizeCode(code);
+    try {
+      return toParsedCode(await this.collector.command("parse_onboarding_payload", { code: normalized }, 10_000));
+    } catch (e) {
+      throw new ActionError("this is not a valid setup code", 400, "invalid-payload");
+    }
+  }
+
+  /** Add a new device to the Matter server. Thread credentials come from the border router when needed. */
+  private async commission(req: ActionRequest): Promise<{ record: ActionRecord }> {
+    const code = normalizeCode(req.code);
+    const name = String(req.label ?? "").trim();
+    if (Buffer.byteLength(name, "utf8") > LABEL_MAX_BYTES) throw new ActionError(`the name must fit into ${LABEL_MAX_BYTES} bytes`);
+    const info = this.collector.serverInfo;
+    if (!info) throw new ActionError("the Matter server is not connected", 503);
+    const parsed = await this.parseCode(code);
+    const bluetooth = Boolean(info.bluetooth_enabled || info.ble_proxy_enabled);
+    if (parsed.bluetoothOnly && !bluetooth)
+      throw new ActionError("this device can only be reached over Bluetooth, which the Matter server has not enabled", 409, "bluetooth-needed");
+
+    const record: ActionRecord = {
+      id: ++this.seq,
+      at: Date.now(),
+      action: "commission",
+      matterNodeId: 0,
+      nodeName: name || "–",
+      pending: true,
+    };
+    this.log.unshift(record);
+    this.log.length = Math.min(this.log.length, 200);
+    this.collector.emit("action", record);
+    try {
+      // New Thread devices learn the network from the Matter server; take it from the border router
+      if (!info.thread_credentials_set) {
+        const otbr = this.collector.borderRouterUrl;
+        if (otbr) {
+          await this.collector.command("set_thread_dataset", { dataset: await otbrActiveDataset(otbr) }, 30_000);
+          this.collector.threadCredentialsSet();
+          this.print("Thread dataset handed to the Matter server from the border router");
+        }
+      }
+      const node = await this.collector.command<{ node_id: number }>(
+        "commission_with_code",
+        { code, network_only: !bluetooth },
+        330_000,
+      );
+      record.matterNodeId = Number(node.node_id);
+      record.ok = true;
+      if (name) {
+        try {
+          await this.collector.command("write_attribute", { node_id: node.node_id, attribute_path: "0/40/5", value: name }, 30_000);
+        } catch (e) {
+          record.detail = `name not set: ${(e as Error).message}`;
+        }
+      } else {
+        record.nodeName = `Node ${record.matterNodeId}`;
+      }
+    } catch (e) {
+      record.ok = false;
+      record.error = (e as Error).message;
+      record.reason = (e as { reason?: string }).reason ?? "other";
+    }
+    record.pending = false;
+    this.print(`Commissioning ${record.ok ? `ok: node ${record.matterNodeId}` : `failed: ${record.reason}: ${record.error}`}`);
+    this.collector.emit("action", record);
+    return { record };
+  }
+
   /** Start an action; resolves with the finished record and, for some actions, data for the caller only */
   async run(req: ActionRequest): Promise<{ record: ActionRecord; data?: CommissioningWindow }> {
+    if (req.action === "commission") return this.commission(req);
     const node = this.collector.node(req.nodeId);
     const step = plan(req, node);
     const record: ActionRecord = {

@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { ActionError, parseFabrics, plan } from "../src/server/actions.ts";
+import { ActionError, normalizeCode, parseFabrics, plan, toParsedCode } from "../src/server/actions.ts";
 import type { MatterNode } from "../src/server/topology.ts";
 
 const lamp: MatterNode = { node_id: 16, available: true, attributes: { "0/53/1": 5, "0/40/5": "Lamp", "1/3/0": 0, "2/3/0": 0 } };
@@ -81,4 +81,22 @@ test("fabric list: vendor names, own fabric marked, sorted by index", () => {
   );
   assert.equal(list[2].nodeId, "12345678901234567890");
   assert.deepEqual(parseFabrics(undefined, 3), []);
+});
+
+test("setup codes: QR payload kept, manual code without separators, anything else refused", () => {
+  assert.equal(normalizeCode(" mt:y.k9042c00ka0648g00 "), "MT:Y.K9042C00KA0648G00");
+  assert.equal(normalizeCode("3497-011 2332"), "34970112332");
+  assert.equal(normalizeCode("749701123365521327694"), "749701123365521327694");
+  refused(() => normalizeCode("1234"));
+  refused(() => normalizeCode("MT:<script>"));
+  refused(() => normalizeCode(undefined));
+});
+
+test("parsed QR code: Bluetooth only unless the device also announces itself on the network", () => {
+  const qr = (caps: number) => ({ type: "qr", payloads: [{ vendor_id: 4476, product_id: 1, flow_type: 0, discovery_capabilities: caps }] });
+  assert.equal(toParsedCode(qr(0b010)).bluetoothOnly, true);
+  assert.equal(toParsedCode(qr(0b110)).bluetoothOnly, false);
+  assert.equal(toParsedCode(qr(0b100)).bluetoothOnly, false);
+  assert.deepEqual(toParsedCode(qr(2)), { type: "qr", vendorId: 4476, productId: 1, flowType: 0, bluetoothOnly: true, count: 1 });
+  assert.deepEqual(toParsedCode({ type: "manual", short_discriminator: 1, setup_pin_code: 2 }), { type: "manual", vendorId: undefined, productId: undefined, count: 1 });
 });
