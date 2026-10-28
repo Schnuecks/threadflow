@@ -10,6 +10,7 @@
 - **Linkqualität auf einen Blick:** grüne, gelbe und rote Verbindungen aus den Thread-Routingtabellen, dazu Signalstärke (dBm) und Fehlerrate, die die Matter-Geräte melden
 - **Jedes Gerät:** Rolle, erweiterte Adresse, RLOC16, Matter-Knoten, Hersteller und Fehlerzähler im Seitenfeld
 - **Die schwächsten Verbindungen** des ganzen Netzes in einer Liste
+- **Geräte-Aktionen:** Gerät identifizieren (es blinkt oder piept), den im Gerät gespeicherten Namen setzen, neu interviewen, anpingen. Jede Aktion fragt vorher nach und erscheint im Verlauf des Geräts.
 - **Live:** Änderungen erscheinen sofort
 
 ## Voraussetzungen
@@ -31,14 +32,15 @@ Dann `http://<host>:8080` öffnen. ThreadFlow sucht den Matter-Server unter den 
 | `OTBR_URL` | automatisch | REST-API des OpenThread Border Routers, z. B. `http://192.168.1.10:8081` |
 | `DIAG_REFRESH_SECONDS` | `300` | Wie oft die Thread-Diagnose über Funk abgefragt wird |
 | `PORT` | `8080` | Port der Weboberfläche |
+| `READ_ONLY` | `false` | `true` schaltet alle Geräte-Aktionen ab |
 
 Ein Compose-Beispiel steht in [compose.example.yml](compose.example.yml).
 
-ThreadFlow hat keine eigene Anmeldung. Betreibe es im Heimnetz oder hinter einem Reverse Proxy mit Anmeldung.
+ThreadFlow hat keine eigene Anmeldung. Betreibe es im Heimnetz oder hinter einem Reverse Proxy mit Anmeldung, oder setze `READ_ONLY=true`.
 
 ## Wie es funktioniert
 
-ThreadFlow liest nur. Die Thread-Diagnose des Matter-Servers liefert die Router und ihre Verbindungen, die Matter-Geräte liefern Namen, Erreichbarkeit und ihre Nachbartabellen. Damit wenig Funkverkehr entsteht, fragt ThreadFlow die Diagnose nur alle fünf Minuten frisch ab und weckt schlafende Geräte nie.
+Abgesehen von den Aktionen, die du selbst startest, liest ThreadFlow nur. Die Thread-Diagnose des Matter-Servers liefert die Router und ihre Verbindungen, die Matter-Geräte liefern Namen, Erreichbarkeit und ihre Nachbartabellen. Damit wenig Funkverkehr entsteht, fragt ThreadFlow die Diagnose nur alle fünf Minuten frisch ab und weckt schlafende Geräte nie.
 
 ## Entwicklung
 

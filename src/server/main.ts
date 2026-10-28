@@ -4,6 +4,7 @@ import http from "node:http";
 import fs from "node:fs";
 import path from "node:path";
 import { Collector } from "./collector.ts";
+import { ActionError, Actions, type ActionRequest } from "./actions.ts";
 
 const env = process.env;
 const PORT = Number(env.PORT ?? 8080);
@@ -16,8 +17,10 @@ const collector = new Collector({
   otbrUrl: env.OTBR_URL || undefined,
   diagRefresh: Number(env.DIAG_REFRESH_SECONDS ?? 300) * 1000,
   poll: 60_000,
+  actions: env.READ_ONLY !== "true",
   log,
 });
+const actions = new Actions(collector, log);
 
 const TYPES: Record<string, string> = {
   ".html": "text/html; charset=utf-8",
@@ -50,19 +53,76 @@ function serveStatic(res: http.ServerResponse, urlPath: string) {
   fs.createReadStream(file).pipe(res);
 }
 
+/** Only same-origin JSON requests may change something: a foreign page can neither send the
+ *  content type without a preflight nor fake the Origin header. */
+function sameOrigin(req: http.IncomingMessage) {
+  if (!String(req.headers["content-type"] ?? "").startsWith("application/json")) return false;
+  const origin = req.headers.origin;
+  if (!origin) return true;
+  try {
+    return new URL(origin).host === req.headers.host;
+  } catch {
+    return false;
+  }
+}
+
+function readJson(req: http.IncomingMessage, limit = 4096): Promise<any> {
+  return new Promise((resolve, reject) => {
+    let body = "";
+    req.setEncoding("utf8");
+    req.on("data", (chunk: string) => {
+      body += chunk;
+      if (body.length > limit) {
+        reject(new ActionError("request too large", 413));
+        req.destroy();
+      }
+    });
+    req.on("end", () => {
+      try {
+        resolve(JSON.parse(body || "{}"));
+      } catch {
+        reject(new ActionError("invalid JSON"));
+      }
+    });
+    req.on("error", reject);
+  });
+}
+
+async function postAction(req: http.IncomingMessage, res: http.ServerResponse) {
+  if (!collector.status.actions) return json(res, 403, { error: "actions are disabled (READ_ONLY)" });
+  if (!sameOrigin(req)) return json(res, 403, { error: "cross-origin request refused" });
+  try {
+    const body = await readJson(req);
+    const request: ActionRequest = {
+      action: body.action,
+      nodeId: Number(body.nodeId),
+      label: body.label,
+      seconds: body.seconds,
+    };
+    const record = await actions.run(request);
+    json(res, record.ok ? 200 : 502, record);
+  } catch (e) {
+    json(res, e instanceof ActionError ? e.status : 500, { error: (e as Error).message });
+  }
+}
+
 const server = http.createServer((req, res) => {
   const url = new URL(req.url ?? "/", "http://localhost");
+  if (url.pathname === "/api/actions" && req.method === "POST") return void postAction(req, res);
   if (req.method !== "GET") return json(res, 405, { error: "method not allowed" });
   switch (url.pathname) {
     case "/api/graph":
       return json(res, 200, collector.graph);
     case "/api/status":
       return json(res, 200, collector.status);
+    case "/api/actions":
+      return json(res, 200, actions.log);
     case "/api/events": {
       res.writeHead(200, { "Content-Type": "text/event-stream", "Cache-Control": "no-store", Connection: "keep-alive" });
       const send = (type: string, data: unknown) => res.write(`event: ${type}\ndata: ${JSON.stringify(data)}\n\n`);
       send("status", collector.status);
       send("graph", collector.graph);
+      send("actions", actions.log);
       const off = collector.subscribe(send);
       const ping = setInterval(() => res.write(": ping\n\n"), 25_000);
       req.on("close", () => (off(), clearInterval(ping)));
