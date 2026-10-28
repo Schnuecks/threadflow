@@ -33,7 +33,8 @@ const TYPES: Record<string, string> = {
 
 function json(res: http.ServerResponse, status: number, data: unknown) {
   res.writeHead(status, { "Content-Type": "application/json", "Cache-Control": "no-store" });
-  res.end(JSON.stringify(data));
+  // Fabric and node ids can exceed 2^53 and arrive as BigInt
+  res.end(JSON.stringify(data, (_k, v) => (typeof v === "bigint" ? v.toString() : v)));
 }
 
 function serveStatic(res: http.ServerResponse, urlPath: string) {
@@ -98,9 +99,11 @@ async function postAction(req: http.IncomingMessage, res: http.ServerResponse) {
       nodeId: Number(body.nodeId),
       label: body.label,
       seconds: body.seconds,
+      fabricIndex: body.fabricIndex,
+      confirm: body.confirm,
     };
-    const record = await actions.run(request);
-    json(res, record.ok ? 200 : 502, record);
+    const { record, data } = await actions.run(request);
+    json(res, record.ok ? 200 : 502, data ? { ...record, window: data } : record);
   } catch (e) {
     json(res, e instanceof ActionError ? e.status : 500, { error: (e as Error).message });
   }
@@ -110,6 +113,12 @@ const server = http.createServer((req, res) => {
   const url = new URL(req.url ?? "/", "http://localhost");
   if (url.pathname === "/api/actions" && req.method === "POST") return void postAction(req, res);
   if (req.method !== "GET") return json(res, 405, { error: "method not allowed" });
+  const fabrics = /^\/api\/nodes\/(\d+)\/fabrics$/.exec(url.pathname);
+  if (fabrics)
+    return void actions.fabrics(Number(fabrics[1])).then(
+      (list) => json(res, 200, list),
+      (e) => json(res, e instanceof ActionError ? e.status : 502, { error: (e as Error).message }),
+    );
   switch (url.pathname) {
     case "/api/graph":
       return json(res, 200, collector.graph);

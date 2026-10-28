@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { ActionError, plan } from "../src/server/actions.ts";
+import { ActionError, parseFabrics, plan } from "../src/server/actions.ts";
 import type { MatterNode } from "../src/server/topology.ts";
 
 const lamp: MatterNode = { node_id: 16, available: true, attributes: { "0/53/1": 5, "0/40/5": "Lamp", "1/3/0": 0, "2/3/0": 0 } };
@@ -41,4 +41,44 @@ test("interview and ping", () => {
 test("unknown nodes and actions are refused", () => {
   refused(() => plan({ action: "ping", nodeId: 99 }, undefined), 404);
   refused(() => plan({ action: "remove" as never, nodeId: 16 }, lamp));
+});
+
+// Device with three controllers; the Matter server is fabric 3
+const shared: MatterNode = { node_id: 30, available: true, attributes: { "0/53/1": 5, "0/40/5": "Plug", "0/62/5": 3 } };
+
+test("remove_fabric needs the typed name and never touches the server's own fabric", () => {
+  const p = plan({ action: "remove_fabric", nodeId: 30, fabricIndex: 1, confirm: "Plug" }, shared);
+  assert.deepEqual(p.args, { node_id: 30, endpoint_id: 0, cluster_id: 62, command_name: "RemoveFabric", payload: { fabricIndex: 1 } });
+  refused(() => plan({ action: "remove_fabric", nodeId: 30, fabricIndex: 3, confirm: "Plug" }, shared));
+  refused(() => plan({ action: "remove_fabric", nodeId: 30, fabricIndex: 1, confirm: "plug" }, shared));
+  refused(() => plan({ action: "remove_fabric", nodeId: 30, fabricIndex: 0, confirm: "Plug" }, shared));
+  // own fabric unknown: refuse rather than guess
+  refused(() => plan({ action: "remove_fabric", nodeId: 16, fabricIndex: 1, confirm: "Lamp" }, lamp));
+});
+
+test("open_window keeps the window between 3 and 15 minutes", () => {
+  assert.deepEqual(plan({ action: "open_window", nodeId: 30 }, shared).args, { node_id: 30, timeout: 300 });
+  refused(() => plan({ action: "open_window", nodeId: 30, seconds: 60 }, shared));
+  refused(() => plan({ action: "open_window", nodeId: 21 }, gone));
+});
+
+test("fabric list: vendor names, own fabric marked, sorted by index", () => {
+  const list = parseFabrics(
+    [
+      { "1": "key", "2": 0x1349, "3": 7n, "4": 12345678901234567890n, "5": "Mein Zuhause", "254": 4 },
+      { "1": "key", "2": 65521, "3": 1, "4": 30, "5": "Home", "254": 3 },
+      { "2": 0x9999, "254": 1 },
+    ],
+    3,
+  );
+  assert.deepEqual(
+    list.map((f) => [f.index, f.vendorName, f.label, f.own]),
+    [
+      [1, undefined, "", false],
+      [3, "Test vendor (Matter server)", "Home", true],
+      [4, "Apple Home", "Mein Zuhause", false],
+    ],
+  );
+  assert.equal(list[2].nodeId, "12345678901234567890");
+  assert.deepEqual(parseFabrics(undefined, 3), []);
 });

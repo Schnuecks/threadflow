@@ -10,7 +10,7 @@
 - **Linkqualität auf einen Blick:** grüne, gelbe und rote Verbindungen aus den Thread-Routingtabellen, dazu Signalstärke (dBm) und Fehlerrate, die die Matter-Geräte melden
 - **Jedes Gerät:** Rolle, erweiterte Adresse, RLOC16, Matter-Knoten, Hersteller und Fehlerzähler im Seitenfeld
 - **Die schwächsten Verbindungen** des ganzen Netzes in einer Liste
-- **Geräte-Aktionen:** Gerät identifizieren (es blinkt oder piept), den im Gerät gespeicherten Namen setzen, neu interviewen, anpingen. Jede Aktion fragt vorher nach und erscheint im Verlauf des Geräts.
+- **Geräte-Aktionen:** Gerät identifizieren (es blinkt oder piept), den im Gerät gespeicherten Namen setzen, neu interviewen, anpingen. Sehen, welche Controller (Fabrics) ein Gerät steuern, es per Code und QR-Code mit einem weiteren Controller teilen oder einen Controller entfernen. Den Fabric des Matter-Servers selbst kann man nicht entfernen, und beim Entfernen muss man den Gerätenamen eintippen. Jede Aktion fragt vorher nach und erscheint im Verlauf des Geräts.
 - **Live:** Änderungen erscheinen sofort
 
 ## Voraussetzungen

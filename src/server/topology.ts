@@ -120,6 +120,8 @@ export function deviceDetails(n: MatterNode): GraphNode["device"] {
     channel: num(a["0/53/0"]),
     networkFaults: Array.isArray(faults) && faults.length ? faults.filter((f): f is number => typeof f === "number") : undefined,
     identifyEndpoint: identifyEndpoint(n),
+    fabrics: num(a["0/62/3"]),
+    supportedFabrics: num(a["0/62/2"]),
   };
 }
 

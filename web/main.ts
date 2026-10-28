@@ -2,7 +2,8 @@ import ForceGraph3D from "3d-force-graph";
 import * as THREE from "three";
 import SpriteText from "three-spritetext";
 import { forceX, forceY, forceZ } from "d3-force-3d";
-import type { ActionRecord, Graph, GraphLink, GraphNode, Role, SourceStatus } from "../src/shared/graph.ts";
+import { renderSVG } from "uqr";
+import type { ActionRecord, CommissioningWindow, FabricInfo, Graph, GraphLink, GraphNode, Role, SourceStatus } from "../src/shared/graph.ts";
 import { lang, t } from "./i18n.ts";
 
 // ---------- Look ----------
@@ -130,6 +131,8 @@ let selected: string | undefined;
 let hovered: string | undefined;
 let focusSet = new Set<string>();
 let actionLog: ActionRecord[] = [];
+/** Fabric lists loaded on request, per Matter node id */
+const fabricsByNode = new Map<number, { loading?: boolean; error?: string; list?: FabricInfo[] }>();
 
 function linkColor(l: L) {
   const c = l.type === "child" ? C.child : qualityColor(linkQuality(l));
@@ -334,11 +337,18 @@ function renderPanel() {
   panel.querySelectorAll<HTMLButtonElement>("button[data-action]").forEach((b) =>
     b.addEventListener("click", () => askAction(n, b.dataset.action as ActionName)),
   );
+  panel.querySelector("button[data-load-fabrics]")?.addEventListener("click", () => void loadFabrics(n.matterNodeId!));
+  panel.querySelectorAll<HTMLButtonElement>("button[data-remove-fabric]").forEach((b) =>
+    b.addEventListener("click", () => {
+      const f = fabricsByNode.get(n.matterNodeId!)?.list?.find((x) => x.index === Number(b.dataset.removeFabric));
+      if (f) askRemoveFabric(n, f);
+    }),
+  );
 }
 
 // ---------- Device details and actions ----------
 
-type ActionName = "identify" | "rename" | "interview" | "ping";
+type ActionName = "identify" | "rename" | "interview" | "ping" | "remove_fabric" | "open_window";
 
 function deviceSection(n: N): string {
   if (n.matterNodeId == null) return "";
@@ -366,6 +376,7 @@ function deviceSection(n: N): string {
       ${btn("interview", t.interview, n.available)}
       ${btn("ping", t.ping)}
     </div>
+    ${fabricSection(n, allowed && !busy)}
     ${
       history.length
         ? `<h3>${t.history}</h3><ul class="rows history" style="margin-bottom:18px">${history
@@ -378,7 +389,94 @@ function deviceSection(n: N): string {
     }`;
 }
 
-const actionLabel = (a: string) => ({ identify: t.identify, rename: t.rename, interview: t.interview, ping: t.ping })[a] ?? a;
+const actionLabel = (a: string) =>
+  ({ identify: t.identify, rename: t.rename, interview: t.interview, ping: t.ping, remove_fabric: t.removeFabricTitle, open_window: t.openWindow })[a] ?? a;
+
+const fabricName = (f: FabricInfo) =>
+  f.own ? (f.label ? `„${f.label}“` : t.matterServer) : [f.vendorName ?? `Vendor 0x${f.vendorId.toString(16).padStart(4, "0")}`, f.label ? `„${f.label}“` : ""].filter(Boolean).join(" ");
+
+function fabricSection(n: N, enabled: boolean): string {
+  const d = n.device ?? {};
+  const state = fabricsByNode.get(n.matterNodeId!);
+  const header = `<h3>${t.fabrics}${d.fabrics != null ? ` · ${t.fabricsOf(d.fabrics, d.supportedFabrics)}` : ""}</h3>`;
+  const share = `<button class="btn" data-action="open_window" ${!enabled || !n.available ? "disabled" : ""}>${t.openWindow}</button>`;
+  if (!state?.list)
+    return `${header}<div class="actions">
+      <button class="btn" data-load-fabrics ${!n.available || state?.loading ? "disabled" : ""}>${state?.loading ? t.running : t.loadFabrics}</button>${share}</div>
+      ${state?.error ? `<div class="small q1" style="margin:-8px 0 18px">${esc(state.error)}</div>` : ""}`;
+  return `${header}<ul class="rows" style="margin-bottom:12px">${state.list
+    .map(
+      (f) => `<li class="fabric"><span class="name">${esc(fabricName(f))}</span><span class="val small">${t.fabricIndex} ${f.index}
+        ${f.own ? `<span class="badge">${t.ownFabric}</span>` : `<button class="btn small" data-remove-fabric="${f.index}" ${!enabled || !n.available ? "disabled" : ""}>${t.removeFabric}</button>`}</span></li>`,
+    )
+    .join("")}</ul><div class="actions">${share}</div>`;
+}
+
+async function loadFabrics(nodeId: number) {
+  fabricsByNode.set(nodeId, { loading: true });
+  renderPanel();
+  try {
+    const res = await fetch(`api/nodes/${nodeId}/fabrics`);
+    const body = await res.json();
+    fabricsByNode.set(nodeId, res.ok ? { list: body } : { error: body.error ?? t.failed });
+  } catch (e) {
+    fabricsByNode.set(nodeId, { error: (e as Error).message });
+  }
+  renderPanel();
+}
+
+/** Removing a fabric: explain, then require the device name before the button works */
+function askRemoveFabric(n: N, f: FabricInfo) {
+  dialog.innerHTML = `
+    <form method="dialog">
+      <h2>${t.removeFabricTitle} – ${esc(n.name)}</h2>
+      <p>${esc(t.removeFabricText(n.name, `${fabricName(f)} (${t.fabricIndex} ${f.index})`))}</p>
+      <input name="confirm" autocomplete="off" placeholder="${esc(t.typeName(n.name))}" />
+      <div class="buttons">
+        <button class="btn" value="cancel" formnovalidate>${t.cancel}</button>
+        <button class="btn danger" value="ok" disabled>${t.removeFabric}</button>
+      </div>
+    </form>`;
+  const input = dialog.querySelector("input")!;
+  const ok = dialog.querySelector<HTMLButtonElement>('button[value="ok"]')!;
+  input.addEventListener("input", () => (ok.disabled = input.value.trim() !== n.name));
+  dialog.onclose = async () => {
+    if (dialog.returnValue !== "ok" || input.value.trim() !== n.name) return;
+    await runAction({ action: "remove_fabric", nodeId: n.matterNodeId!, fabricIndex: f.index, confirm: input.value.trim() });
+    void loadFabrics(n.matterNodeId!);
+  };
+  dialog.returnValue = "";
+  dialog.showModal();
+  input.focus();
+}
+
+/** Show the setup code of an opened window with a countdown */
+function showWindow(n: N, w: CommissioningWindow) {
+  dialog.innerHTML = `
+    <form method="dialog">
+      <h2>${t.windowTitle} – ${esc(n.name)}</h2>
+      <p>${t.windowText} <b id="countdown"></b>.</p>
+      ${w.manualCode ? `<div class="code">${esc(w.manualCode.replace(/^(\d{4})(\d{3})(\d{4})$/, "$1-$2-$3"))}</div>` : ""}
+      ${w.qrCode ? `<div class="qr">${renderSVG(w.qrCode, { border: 0 })}</div>` : ""}
+      <div class="buttons"><button class="btn primary" value="ok">OK</button></div>
+    </form>`;
+  const out = dialog.querySelector("#countdown")!;
+  const tick = () => {
+    const left = Math.max(0, Math.round((w.until - Date.now()) / 1000));
+    out.textContent = `${Math.floor(left / 60)}:${String(left % 60).padStart(2, "0")}`;
+    if (!left) {
+      clearInterval(timer);
+      dialog.querySelector(".qr")?.remove();
+      dialog.querySelector(".code")?.remove();
+      dialog.querySelector("p")!.textContent = t.windowClosed;
+    }
+  };
+  const timer = setInterval(tick, 1000);
+  tick();
+  dialog.onclose = () => clearInterval(timer);
+  dialog.returnValue = "";
+  dialog.showModal();
+}
 
 const dialog = document.getElementById("dialog") as HTMLDialogElement;
 
@@ -389,6 +487,8 @@ function askAction(n: N, action: ActionName) {
     rename: t.renameText,
     interview: t.interviewText(n.name),
     ping: t.pingText(n.name),
+    open_window: t.openWindowText(n.name),
+    remove_fabric: "",
   }[action];
   dialog.innerHTML = `
     <form method="dialog">
@@ -403,19 +503,32 @@ function askAction(n: N, action: ActionName) {
   const input = dialog.querySelector("input");
   dialog.onclose = () => {
     if (dialog.returnValue !== "ok") return;
-    void runAction({ action, nodeId: n.matterNodeId!, label: input?.value, seconds: action === "identify" ? 10 : undefined });
+    void runAction({
+      action,
+      nodeId: n.matterNodeId!,
+      label: input?.value,
+      seconds: action === "identify" ? 10 : action === "open_window" ? 300 : undefined,
+    }).then((r) => r?.window && showWindow(n, r.window));
   };
   dialog.returnValue = "";
   dialog.showModal();
   input?.select();
 }
 
-async function runAction(body: { action: ActionName; nodeId: number; label?: string; seconds?: number }) {
+async function runAction(body: {
+  action: ActionName;
+  nodeId: number;
+  label?: string;
+  seconds?: number;
+  fabricIndex?: number;
+  confirm?: string;
+}): Promise<(ActionRecord & { window?: CommissioningWindow }) | undefined> {
   try {
     const res = await fetch("api/actions", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
     const r = await res.json();
     if (res.ok) toast(`${actionLabel(body.action)}: ${t.done}${r.detail && body.action === "ping" ? ` (${r.detail})` : ""}`, true);
     else toast(`${actionLabel(body.action)}: ${r.error ?? t.failed}`, false);
+    return res.ok ? r : undefined;
   } catch (e) {
     toast(`${actionLabel(body.action)}: ${(e as Error).message}`, false);
   }

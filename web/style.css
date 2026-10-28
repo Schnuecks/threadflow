@@ -473,6 +473,60 @@ dd {
   border-color: color-mix(in srgb, var(--poor) 60%, transparent);
 }
 
+.fabric .val {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.badge {
+  padding: 1px 7px;
+  border-radius: 999px;
+  border: 1px solid color-mix(in srgb, var(--accent) 50%, transparent);
+  color: var(--accent);
+  font-size: 11px;
+}
+
+.btn.small {
+  padding: 3px 9px;
+  font-size: 12px;
+}
+
+.btn.danger {
+  background: var(--poor);
+  border-color: var(--poor);
+  color: #2a0607;
+  font-weight: 600;
+}
+
+.btn.danger:hover:not(:disabled) {
+  color: #2a0607;
+  filter: brightness(1.1);
+}
+
+.code {
+  margin: 0 0 14px;
+  font-family: "JetBrains Mono", ui-monospace, monospace;
+  font-size: 26px;
+  letter-spacing: 0.08em;
+  text-align: center;
+}
+
+.qr {
+  display: grid;
+  place-items: center;
+  margin: 0 auto 16px;
+  padding: 12px;
+  width: 220px;
+  border-radius: 12px;
+  background: #fff;
+}
+
+.qr svg {
+  width: 196px;
+  height: 196px;
+}
+
 .history li {
   cursor: default;
 }
