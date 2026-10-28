@@ -6,6 +6,7 @@
 
 ## What you see
 
+- **Built to impress:** glowing devices and links, a starfield, holographic rings for the layers, and an *Explode* button (or `E`) that blasts the mesh apart so every single link can be seen. Effects can be switched off for slower devices; dragged devices stay where you drop them
 - **The mesh in layers:** border routers on top, the router backbone in the middle, end devices and sleepy sensors below
 - **Link quality at a glance:** green, amber and red links from the Thread route tables, with the signal strength (dBm) and frame error rate the Matter devices report
 - **Every device:** role, extended address, RLOC16, Matter node, vendor and error counters in the side panel

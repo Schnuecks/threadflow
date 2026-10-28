@@ -4,7 +4,12 @@ import SpriteText from "three-spritetext";
 import { forceX, forceY, forceZ } from "d3-force-3d";
 import { renderSVG } from "uqr";
 import type { ActionRecord, CommissioningWindow, FabricInfo, NetworkInfo, ParsedCode, Graph, GraphLink, GraphNode, Role, SourceStatus } from "../src/shared/graph.ts";
+import "@fontsource-variable/inter";
+import "@fontsource-variable/space-grotesk";
+import "@fontsource-variable/jetbrains-mono";
 import { lang, t } from "./i18n.ts";
+import { bars, icons } from "./icons.ts";
+import { animate, flash, halo, idleRotation, layerRings, setBloom, setupBloom, shockwave, starfield } from "./effects.ts";
 
 // ---------- Look ----------
 
@@ -25,7 +30,14 @@ const SIZE: Record<Role, number> = { leader: 6, router: 5, reed: 3.6, end_device
 // Height of each layer: border routers on top, the router backbone in the middle, end devices below
 const LAYER: Record<Role, number> = { leader: 30, router: 30, reed: -40, end_device: -70, sleepy_end_device: -100, unknown: -55 };
 
-type N = GraphNode & { x?: number; y?: number; z?: number; __obj?: THREE.Group };
+type N = GraphNode & {
+  x?: number;
+  y?: number;
+  z?: number;
+  __obj?: THREE.Group;
+  /** Parts of the node object that move on their own */
+  __fx?: { spin?: THREE.Object3D; pulse?: THREE.Sprite; pulseBase?: number; crown?: THREE.Object3D };
+};
 type L = Omit<GraphLink, "source" | "target"> & { source: string | N; target: string | N };
 
 const linkQuality = (l: GraphLink | L) => {
@@ -40,35 +52,69 @@ const isRouter = (n: GraphNode) => n.role === "router" || n.role === "leader";
 function nodeObject(n: N): THREE.Group {
   const group = new THREE.Group();
   const base = n.available ? C[n.kind] : C.poor;
-  const size = SIZE[n.role] * (n.kind === "border_router" ? 1.35 : 1);
-  const sphere = new THREE.Mesh(
+  const br = n.kind === "border_router";
+  const size = SIZE[n.role] * (br ? 1.35 : 1);
+  const fx: NonNullable<N["__fx"]> = {};
+  // Glowing core: bright emissive so the bloom pass makes it shine
+  const core = new THREE.Mesh(
     new THREE.SphereGeometry(size, 24, 16),
     new THREE.MeshStandardMaterial({
       color: base,
       emissive: base,
-      emissiveIntensity: n.available ? 0.55 : 0.25,
-      roughness: 0.35,
-      metalness: 0.1,
+      emissiveIntensity: n.available ? 0.9 : 0.5,
+      roughness: 0.3,
+      metalness: 0.2,
       transparent: true,
-      opacity: n.available ? 1 : 0.55,
+      opacity: n.available ? 1 : 0.6,
     }),
   );
-  group.add(sphere);
-  // The leader wears a ring
-  if (n.role === "leader") {
+  group.add(core);
+  // White hot centre
+  group.add(
+    new THREE.Mesh(
+      new THREE.SphereGeometry(size * 0.45, 12, 8),
+      new THREE.MeshBasicMaterial({ color: "#ffffff", transparent: true, opacity: n.available ? 0.85 : 0.2 }),
+    ),
+  );
+  // Halo; offline devices pulse in red
+  const glow = halo(base, size * (br ? 7 : 5), n.available ? 0.3 : 0.3);
+  group.add(glow);
+  if (!n.available) Object.assign(fx, { pulse: glow, pulseBase: size * 5 });
+  // Border routers: a tilted orbit ring that keeps turning
+  if (br) {
+    const orbit = new THREE.Group();
     const ring = new THREE.Mesh(
-      new THREE.TorusGeometry(size * 1.7, 0.35, 8, 48),
-      new THREE.MeshBasicMaterial({ color: base, transparent: true, opacity: 0.8 }),
+      new THREE.TorusGeometry(size * 2.1, 0.22, 6, 64),
+      new THREE.MeshBasicMaterial({ color: base, transparent: true, opacity: 0.85, blending: THREE.AdditiveBlending, depthWrite: false }),
     );
-    ring.rotation.x = Math.PI / 2;
-    group.add(ring);
+    const moon = new THREE.Mesh(new THREE.SphereGeometry(0.9, 10, 8), new THREE.MeshBasicMaterial({ color: "#ffffff" }));
+    moon.position.x = size * 2.1;
+    orbit.add(ring, moon);
+    orbit.rotation.x = Math.PI / 2.6;
+    group.add(orbit);
+    fx.spin = orbit;
   }
-  const label = new SpriteText(n.name, isRouter(n) || n.kind === "border_router" ? 3.6 : 2.8, "rgba(231,236,247,0.92)");
+  // The leader wears a pulsing crown
+  if (n.role === "leader") {
+    const crown = new THREE.Group();
+    for (const r of [2.4, 3.1])
+      crown.add(
+        new THREE.Mesh(
+          new THREE.TorusGeometry(size * r, 0.3, 6, 64),
+          new THREE.MeshBasicMaterial({ color: "#ffffff", transparent: true, opacity: 0.5, blending: THREE.AdditiveBlending, depthWrite: false }),
+        ),
+      );
+    crown.rotation.x = Math.PI / 2;
+    group.add(crown);
+    fx.crown = crown;
+  }
+  const label = new SpriteText(n.name, isRouter(n) || br ? 3.6 : 2.8, "rgba(214,222,240,0.82)");
   label.fontFace = "Inter, system-ui, sans-serif";
   label.fontWeight = "500";
   label.position.y = -(size + 5);
   group.add(label);
   n.__obj = group;
+  n.__fx = fx;
   return group;
 }
 
@@ -86,7 +132,7 @@ const fg = new ForceGraph3D(el, { controlType: "orbit" })
   .linkMaterial((l: object) => linkMaterial(l as L))
   .linkWidth((l: object) => ((l as L).type === "child" ? 0.35 : 0.9))
   .linkDirectionalParticles(1)
-  .linkDirectionalParticleWidth((l: object) => ((l as L).type === "child" ? 0.9 : 1.4))
+  .linkDirectionalParticleWidth((l: object) => ((l as L).type === "child" ? 1.1 : 1.7))
   .linkDirectionalParticleSpeed((l: object) => 0.002 + 0.0015 * (linkQuality(l as L) ?? 1))
   .linkDirectionalParticleColor((l: object) => baseColor(l as L))
   .onNodeClick((n: object) => select((n as N).id, true))
@@ -98,20 +144,80 @@ const fg = new ForceGraph3D(el, { controlType: "orbit" })
   .onNodeHover((n: object | null) => hover(n as N | null))
   .onBackgroundClick(() => select(undefined));
 
-fg.d3Force("layer", forceY((n: N) => (n.kind === "border_router" ? 85 : LAYER[n.role])).strength(0.12));
+// Two layouts: compact, and exploded where everything flies apart so every link can be seen
+const EXPLODE = 2.6;
+let exploded = false;
+const layerForce = forceY((n: N) => (n.kind === "border_router" ? 85 : LAYER[n.role]) * (exploded ? EXPLODE : 1));
+const gatherX = forceX(0);
+const gatherZ = forceZ(0);
+fg.d3Force("layer", layerForce);
 // Keep devices without links close to the rest instead of drifting off
-fg.d3Force("gatherX", forceX(0).strength(0.05));
-fg.d3Force("gatherZ", forceZ(0).strength(0.05));
-// Frame the mesh once the first layout has settled
+fg.d3Force("gatherX", gatherX);
+fg.d3Force("gatherZ", gatherZ);
+// Stop by simulation steps, not time: slow devices would otherwise freeze a half-finished layout
+fg.cooldownTicks(320).cooldownTime(20000);
+
+// d3's default link strength depends on how many links a node has; remembered to restore it
+const defaultLinkStrength = (fg.d3Force("link") as any).strength();
+
+function applyLayout() {
+  const e = exploded;
+  layerForce.strength(e ? 0.05 : 0.12);
+  // Exploded: strong repulsion between neighbours only, so the core spreads out while loosely
+  // connected devices do not fly off into space
+  gatherX.strength(e ? 0.025 : 0.05);
+  gatherZ.strength(e ? 0.025 : 0.05);
+  (fg.d3Force("charge") as any).strength(e ? -650 : -140).distanceMax(e ? 420 : 220);
+  (fg.d3Force("link") as any).distance((l: L) => (l.type === "child" ? 28 : 55) * (e ? EXPLODE : 1)).strength(e ? 0.15 : defaultLinkStrength);
+}
+applyLayout();
+
+// Frame the mesh whenever a new layout has settled
 let framed = false;
+let firstFrame = true;
 fg.onEngineStop(() => {
   if (framed || !graph.nodes.length) return;
+  fg.zoomToFit(firstFrame ? 2600 : 1200, 60);
   framed = true;
-  fg.zoomToFit(800, 60);
+  firstFrame = false;
 });
-(fg.d3Force("charge") as any).strength(-140).distanceMax(220);
-fg.cooldownTime(6000);
-(fg.d3Force("link") as any).distance((l: L) => (l.type === "child" ? 28 : 55));
+
+function setExploded(on: boolean) {
+  if (on === exploded) return;
+  exploded = on;
+  const k = on ? EXPLODE : 1 / EXPLODE;
+  for (const n of nodesById.values()) {
+    const p = n as any;
+    // Pinned devices move out and come back with the rest
+    if (p.fx != null) Object.assign(p, { fx: p.fx * k, fy: p.fy * k, fz: p.fz * k });
+    // A kick away from the centre: the explosion
+    if (on) {
+      const len = Math.hypot(n.x ?? 0, n.y ?? 0, n.z ?? 0) || 1;
+      const kick = 18 + Math.random() * 10;
+      p.vx = ((n.x ?? Math.random() - 0.5) / len) * kick;
+      p.vy = ((n.y ?? Math.random() - 0.5) / len) * kick;
+      p.vz = ((n.z ?? Math.random() - 0.5) / len) * kick;
+    }
+  }
+  applyLayout();
+  framed = false;
+  fg.d3ReheatSimulation();
+  rings.setScale(on ? EXPLODE : 1);
+  if (on && effects) {
+    shockwave(scene, C.matter);
+    flash();
+  }
+  // follow the cloud while it expands, then frame it exactly once it settles
+  if (on) setTimeout(() => fg.zoomToFit(1500, 40), 500);
+  renderExplode();
+}
+
+function renderExplode() {
+  const btn = document.getElementById("explode") as HTMLButtonElement;
+  btn.innerHTML = exploded ? `${icons.implode}<span>${t.implode}</span>` : `${icons.burst}<span>${t.explode}</span>`;
+  btn.title = `${exploded ? t.implode : t.explode} (E)`;
+  btn.setAttribute("aria-pressed", String(exploded));
+}
 
 // Full device pixel ratio on 2x/3x screens multiplies the pixels to draw; 1.5 still looks sharp
 fg.renderer().setPixelRatio(Math.min(devicePixelRatio, 1.5));
@@ -156,13 +262,16 @@ const savePins = () => {
 function applyPin(n: N) {
   const p = pins[n.id];
   if (!p) return;
-  Object.assign(n, { x: p.x, y: p.y, z: p.z, fx: p.x, fy: p.y, fz: p.z });
+  const k = exploded ? EXPLODE : 1;
+  Object.assign(n, { x: p.x * k, y: p.y * k, z: p.z * k, fx: p.x * k, fy: p.y * k, fz: p.z * k });
 }
 
 function pin(n: N) {
   const x = n.x ?? 0, y = n.y ?? 0, z = n.z ?? 0;
   Object.assign(n, { fx: x, fy: y, fz: z });
-  pins[n.id] = { x, y, z };
+  // stored in the compact layout's scale
+  const k = exploded ? 1 / EXPLODE : 1;
+  pins[n.id] = { x: x * k, y: y * k, z: z * k };
   savePins();
   if (selected === n.id) renderPanel();
 }
@@ -182,7 +291,71 @@ scene.add(new THREE.AmbientLight(0xffffff, 0.6));
 const sun = new THREE.DirectionalLight(0xffffff, 1.2);
 sun.position.set(80, 160, 120);
 scene.add(sun);
-scene.fog = new THREE.FogExp2(C.bg, 0.0011);
+scene.fog = new THREE.FogExp2(C.bg, 0.0009);
+
+// ---------- Effects ----------
+
+setupBloom(fg);
+const stars = starfield(scene);
+const rings = layerRings(scene, [
+  { y: 85, color: C.border_router, radius: 150 },
+  { y: 30, color: C.matter, radius: 165 },
+  { y: -75, color: C.thread, radius: 140 },
+]);
+idleRotation(fg, el);
+
+// Moving parts of the nodes: one loop for all, nothing is rebuilt
+animate((t) => {
+  for (const n of nodesById.values()) {
+    const fx = n.__fx;
+    if (!fx) continue;
+    if (fx.spin) fx.spin.rotation.z = t * 0.9;
+    if (fx.crown) {
+      const s = 1 + Math.sin(t * 2.2) * 0.08;
+      fx.crown.scale.setScalar(s);
+      fx.crown.rotation.z = -t * 0.4;
+    }
+    if (fx.pulse && fx.pulseBase) fx.pulse.scale.setScalar(fx.pulseBase * (1 + 0.35 * Math.sin(t * 4)));
+  }
+});
+
+const EFFECTS_KEY = "threadflow.effects";
+let effects = (() => {
+  try {
+    return localStorage.getItem(EFFECTS_KEY) !== "off";
+  } catch {
+    return true;
+  }
+})();
+function applyEffects() {
+  setBloom(effects);
+  stars.visible = effects;
+  rings.group.visible = effects;
+  const btn = document.getElementById("effects") as HTMLButtonElement;
+  btn.innerHTML = `${icons.sparkles}<span>${t.effects}</span>`;
+  btn.title = t.effects;
+  btn.setAttribute("aria-pressed", String(effects));
+}
+document.getElementById("effects")!.addEventListener("click", () => {
+  effects = !effects;
+  try {
+    localStorage.setItem(EFFECTS_KEY, effects ? "on" : "off");
+  } catch {
+    // only for this visit
+  }
+  applyEffects();
+});
+applyEffects();
+
+// Start far out in space and fly in as soon as the first layout takes shape; the final framing
+// follows when it has settled
+fg.cameraPosition({ x: 0, y: 600, z: 3200 });
+let introDone = false;
+function intro() {
+  if (introDone || !graph.nodes.length) return;
+  introDone = true;
+  setTimeout(() => fg.zoomToFit(2600, 60), 900);
+}
 
 addEventListener("resize", () => fg.width(innerWidth).height(innerHeight));
 
@@ -202,7 +375,7 @@ const fabricsByNode = new Map<number, { loading?: boolean; error?: string; list?
 
 const baseColor = (l: GraphLink | L) => (l.type === "child" ? C.child : qualityColor(linkQuality(l)));
 const linkKey = (l: GraphLink | L) => `${endId(l.source)}|${endId(l.target)}`;
-const LINK_OPACITY = 0.75;
+const LINK_OPACITY = 0.55;
 const linkMaterials = new Map<string, THREE.MeshLambertMaterial>();
 
 function linkMaterial(l: L): THREE.MeshLambertMaterial {
@@ -310,9 +483,15 @@ function update(next: Graph) {
     // Same structure: only link values changed, keep the simulation at rest
     const current = fg.graphData().links as L[];
     const byKey = new Map(next.links.map((l) => [`${l.source}|${l.target}`, l]));
-    for (const l of current) Object.assign(l, byKey.get(`${endId(l.source)}|${endId(l.target)}`));
+    for (const l of current) {
+      const v = byKey.get(`${endId(l.source)}|${endId(l.target)}`);
+      // only the measurements: source and target are resolved node objects in the simulation and
+      // must not be replaced by the ids from the server
+      if (v) Object.assign(l, { lqIn: v.lqIn, lqOut: v.lqOut, rssi: v.rssi, frameErrorRate: v.frameErrorRate });
+    }
   }
   syncLinkMaterials(next.links);
+  intro();
   if (selected && !nodesById.has(selected)) selected = undefined;
   focusSet = neighborsOf(hovered ?? selected ?? "");
   refreshStyles();
@@ -328,7 +507,7 @@ const fmtTime = (ms?: number) => (ms ? new Date(ms).toLocaleTimeString(lang, { h
 function renderStatus() {
   const s = status;
   const add = document.getElementById("add") as HTMLButtonElement;
-  add.textContent = `+ ${t.addDevice}`;
+  add.innerHTML = `${icons.plus}<span>${t.addDevice}</span>`;
   add.hidden = !s?.actions || !s.matterServer.connected;
   const chip = (label: string, ok: boolean, title: string) =>
     `<span class="chip ${ok ? "ok" : ""}" title="${esc(title)}">${esc(label)}</span>`;
@@ -349,7 +528,7 @@ function renderEmpty() {
 function renderSummary() {
   const net = graph.networks[0];
   document.getElementById("network")!.innerHTML = net
-    ? `<b>${esc(net.name)}</b> · ${t.updated} ${fmtTime(net.collectedAt)}${graph.networks.length > 1 ? ` · +${graph.networks.length - 1}` : ""}`
+    ? `<span class="live"></span><b>${esc(net.name)}</b> · ${t.updated} ${fmtTime(net.collectedAt)}${graph.networks.length > 1 ? ` · +${graph.networks.length - 1}` : ""}`
     : "";
   const routers = graph.nodes.filter(isRouter).length;
   const devices = graph.nodes.length - routers;
@@ -372,7 +551,7 @@ function renderSummary() {
         ? `<ul class="rows">${weak
             .map(
               ({ l }) =>
-                `<li data-id="${esc(l.target)}"><span class="name">${esc(name(l.source))} ↔ ${esc(name(l.target))}</span><span class="val q${linkQuality(l) ?? 1}">${l.rssi != null ? `${l.rssi} dBm` : `LQ ${linkQuality(l) ?? "?"}`}</span></li>`,
+                `<li data-id="${esc(l.target)}"><span class="name">${esc(name(l.source))} ↔ ${esc(name(l.target))}</span><span class="val">${bars(l.rssi, linkQuality(l))}${l.rssi != null ? `${l.rssi} dBm` : `LQ ${linkQuality(l) ?? "?"}`}</span></li>`,
             )
             .join("")}</ul>`
         : `<div class="muted small">${t.noWeakLinks}</div>`
@@ -400,9 +579,9 @@ function renderPanel() {
     <header>
       <div>
         <h2>${esc(n.name)}</h2>
-        <div class="sub"><span class="dot" style="background:${n.available ? C[n.kind] : C.poor}"></span>${t.kinds[n.kind]} · ${t.roles[n.role]}</div>
+        <div class="sub"><span class="dot" style="background:${n.available ? C[n.kind] : C.poor};box-shadow:0 0 10px ${n.available ? C[n.kind] : C.poor}"></span>${t.kinds[n.kind]} · ${t.roles[n.role]}</div>
       </div>
-      <button class="close" title="${t.close}" aria-label="${t.close}">×</button>
+      <button class="close" title="${t.close}" aria-label="${t.close}">${icons.close}</button>
     </header>
     <dl>
       ${row(t.status, n.available ? t.available : t.unavailable)}
@@ -424,7 +603,7 @@ function renderPanel() {
           l.rssi != null ? `${l.rssi} dBm` : "",
           l.frameErrorRate ? `${Math.round(l.frameErrorRate * 100)} % ${t.fer}` : "",
         ].filter(Boolean);
-        return `<li class="link" data-id="${esc(other)}"><span class="name"><span class="dot" style="background:${l.type === "child" ? C.child : qualityColor(q)}"></span>${esc(nodesById.get(other)?.name ?? other)}</span><span class="val small">${esc(parts.join(" · "))}</span></li>`;
+        return `<li class="link" data-id="${esc(other)}"><span class="name"><span class="dot" style="background:${l.type === "child" ? C.child : qualityColor(q)}"></span>${esc(nodesById.get(other)?.name ?? other)}</span><span class="val small">${bars(l.rssi, q)}${esc(parts.join(" · "))}</span></li>`;
       })
       .join("")}</ul>
     ${
@@ -669,7 +848,7 @@ for (const id of ["panel", "summary"])
 
 function renderLegend() {
   const item = (c: string, label: string, round = false) =>
-    `<span><i style="background:${c};${round ? "width:9px;height:9px;border-radius:50%" : ""}"></i>${label}</span>`;
+    `<span><i style="background:${c};box-shadow:0 0 8px ${c};${round ? "width:9px;height:9px;border-radius:50%" : ""}"></i>${label}</span>`;
   document.getElementById("legend")!.innerHTML = [
     item(C.border_router, t.kinds.border_router, true),
     item(C.matter, t.kinds.matter, true),
@@ -683,6 +862,7 @@ function renderLegend() {
 
 // Search: jump to the first device whose name matches
 const search = document.getElementById("search") as HTMLInputElement;
+document.querySelector(".search-icon")!.innerHTML = icons.search;
 search.placeholder = t.search;
 search.addEventListener("keydown", (e) => {
   if (e.key !== "Enter") return;
@@ -693,6 +873,7 @@ search.addEventListener("keydown", (e) => {
 addEventListener("keydown", (e) => {
   if (dialog.open) return;
   if (e.key === "Escape") select(undefined);
+  if (e.key.toLowerCase() === "e" && !(document.activeElement instanceof HTMLInputElement)) setExploded(!exploded);
   if (e.key === "/" && document.activeElement !== search) {
     e.preventDefault();
     search.focus();
@@ -722,7 +903,7 @@ function renderNetwork(panel: HTMLElement) {
   const n = v.info;
   const row = (k: string, val: unknown, cls = "") => (val == null || val === "" ? "" : `<dt>${k}</dt><dd class="${cls}">${esc(val)}</dd>`);
   const head = `<header><div><h2>${t.network}</h2><div class="sub">${esc(n?.dataset?.networkName ?? graph.networks[0]?.name ?? "")}</div></div>
-    <button class="close" title="${t.close}" aria-label="${t.close}">×</button></header>`;
+    <button class="close" title="${t.close}" aria-label="${t.close}">${icons.close}</button></header>`;
   if (!n) {
     panel.innerHTML = head + (v.error ? `<div class="note err">${esc(v.error)}</div>` : `<div class="spinner"></div>`);
   } else {
@@ -971,6 +1152,8 @@ async function commission(code: string, name: string) {
 }
 
 document.getElementById("add")!.addEventListener("click", askCommission);
+document.getElementById("explode")!.addEventListener("click", () => setExploded(!exploded));
+renderExplode();
 
 // ---------- Live data ----------
 

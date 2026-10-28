@@ -16,6 +16,9 @@
     "test": "node --test 'test/**/*.test.ts'"
   },
   "dependencies": {
+    "@fontsource-variable/inter": "5.3.0",
+    "@fontsource-variable/jetbrains-mono": "5.3.0",
+    "@fontsource-variable/space-grotesk": "5.3.0",
     "3d-force-graph": "1.80.1",
     "d3-force-3d": "3.0.6",
     "jsqr": "1.4.0",
