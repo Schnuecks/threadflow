@@ -38,6 +38,11 @@ export interface BorderRouter {
   vendorName?: string;
   modelName?: string;
   networkName?: string;
+  extendedPanIdHex?: string;
+  partitionIdHex?: string;
+  threadVersion?: string;
+  /** How the Matter server learned about it: meshcop and/or trel (mDNS services) */
+  sources?: string[];
 }
 
 export interface MatterNode {
@@ -132,7 +137,7 @@ export function matterName(n: MatterNode): string {
   return product ? `${product} (${n.node_id})` : `Node ${n.node_id}`;
 }
 
-function borderRouterName(b: BorderRouter): string {
+export function borderRouterName(b: BorderRouter): string {
   const host = String(b.hostname ?? "").replace(/\.local\.?$/, "");
   // Host names like ot1ab188ed8a1a4c32 or gw2-d351631c3705 are generated, others were chosen by
   // the user (an Apple device's name, for example)

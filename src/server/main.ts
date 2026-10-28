@@ -5,6 +5,8 @@ import fs from "node:fs";
 import path from "node:path";
 import { Collector } from "./collector.ts";
 import { ActionError, Actions, type ActionRequest } from "./actions.ts";
+import { buildNetwork, decodeDataset } from "./network.ts";
+import { otbrActiveDataset } from "./otbr.ts";
 
 const env = process.env;
 const PORT = Number(env.PORT ?? 8080);
@@ -110,6 +112,30 @@ async function postAction(req: http.IncomingMessage, res: http.ServerResponse) {
   }
 }
 
+async function getNetwork(res: http.ServerResponse) {
+  const sources = collector.networkSources;
+  let dataset;
+  const otbr = collector.borderRouterUrl;
+  if (otbr) {
+    try {
+      dataset = decodeDataset(await otbrActiveDataset(otbr));
+    } catch {
+      // the overview works without it
+    }
+  }
+  json(res, 200, buildNetwork({ ...sources, dataset }));
+}
+
+let lastRefresh = 0;
+async function postRefresh(req: http.IncomingMessage, res: http.ServerResponse) {
+  if (!sameOrigin(req)) return json(res, 403, { error: "cross-origin request refused" });
+  // A fresh query sends diagnostics requests to every router; once a minute is plenty
+  if (Date.now() - lastRefresh < 60_000) return json(res, 429, { error: "refreshed less than a minute ago" });
+  lastRefresh = Date.now();
+  await collector.refreshNow();
+  json(res, 200, { ok: true });
+}
+
 async function postParseCode(req: http.IncomingMessage, res: http.ServerResponse) {
   if (!sameOrigin(req)) return json(res, 403, { error: "cross-origin request refused" });
   try {
@@ -124,6 +150,7 @@ const server = http.createServer((req, res) => {
   const url = new URL(req.url ?? "/", "http://localhost");
   if (url.pathname === "/api/actions" && req.method === "POST") return void postAction(req, res);
   if (url.pathname === "/api/parse-code" && req.method === "POST") return void postParseCode(req, res);
+  if (url.pathname === "/api/refresh" && req.method === "POST") return void postRefresh(req, res);
   if (req.method !== "GET") return json(res, 405, { error: "method not allowed" });
   const fabrics = /^\/api\/nodes\/(\d+)\/fabrics$/.exec(url.pathname);
   if (fabrics)
@@ -138,6 +165,8 @@ const server = http.createServer((req, res) => {
       return json(res, 200, collector.status);
     case "/api/actions":
       return json(res, 200, actions.log);
+    case "/api/network":
+      return void getNetwork(res);
     case "/api/events": {
       res.writeHead(200, { "Content-Type": "text/event-stream", "Cache-Control": "no-store", Connection: "keep-alive" });
       const send = (type: string, data: unknown) => res.write(`event: ${type}\ndata: ${JSON.stringify(data)}\n\n`);

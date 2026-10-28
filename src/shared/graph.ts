@@ -103,6 +103,41 @@ export interface CommissioningWindow {
   until: number;
 }
 
+/** The Thread network as a whole */
+export interface NetworkInfo {
+  /** Active operational dataset from the border router, without keys */
+  dataset?: {
+    networkName?: string;
+    channel?: number;
+    panId?: string;
+    extPanId?: string;
+    meshLocalPrefix?: string;
+    /** Seconds since epoch */
+    activeTimestamp?: number;
+  };
+  routers: number;
+  /** Thread allows at most 32 routers per partition */
+  maxRouters: number;
+  /** More than one means the mesh has split into parts that cannot reach each other */
+  partitions: { id: string; routers: number; leaderRouterId?: number; borderRouters: string[] }[];
+  /** Off-mesh routable prefixes and how many devices carry an address in them */
+  omrPrefixes: { prefix: string; devices: number }[];
+  borderRouters: {
+    name: string;
+    vendor?: string;
+    model?: string;
+    threadVersion?: string;
+    extAddress?: string;
+    partitionId?: string;
+    sources: string[];
+    /** The OpenThread border router whose REST API ThreadFlow uses */
+    own: boolean;
+  }[];
+  /** Other Thread networks whose border routers are visible on the LAN */
+  otherNetworks: { name: string; extPanId: string; borderRouters: string[] }[];
+  otbr?: { state?: string; rloc16?: string };
+}
+
 /** A setup code as the Matter server decodes it, without contacting the device */
 export interface ParsedCode {
   type: "qr" | "manual";

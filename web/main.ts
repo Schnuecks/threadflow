@@ -3,7 +3,7 @@ import * as THREE from "three";
 import SpriteText from "three-spritetext";
 import { forceX, forceY, forceZ } from "d3-force-3d";
 import { renderSVG } from "uqr";
-import type { ActionRecord, CommissioningWindow, FabricInfo, ParsedCode, Graph, GraphLink, GraphNode, Role, SourceStatus } from "../src/shared/graph.ts";
+import type { ActionRecord, CommissioningWindow, FabricInfo, NetworkInfo, ParsedCode, Graph, GraphLink, GraphNode, Role, SourceStatus } from "../src/shared/graph.ts";
 import { lang, t } from "./i18n.ts";
 
 // ---------- Look ----------
@@ -131,6 +131,8 @@ let selected: string | undefined;
 let hovered: string | undefined;
 let focusSet = new Set<string>();
 let actionLog: ActionRecord[] = [];
+/** The network overview is open in the side panel instead of a device */
+let networkView: { loading?: boolean; error?: string; info?: NetworkInfo } | undefined;
 /** Fabric lists loaded on request, per Matter node id */
 const fabricsByNode = new Map<number, { loading?: boolean; error?: string; list?: FabricInfo[] }>();
 
@@ -177,6 +179,7 @@ function hover(n: N | null) {
 
 function select(id: string | undefined, fly = false) {
   selected = id;
+  networkView = undefined;
   focusSet = id ? neighborsOf(id) : new Set();
   refreshStyles();
   renderPanel();
@@ -285,6 +288,7 @@ function renderSummary() {
 
 function renderPanel() {
   const panel = document.getElementById("panel")!;
+  if (networkView && !selected) return renderNetwork(panel);
   const n = selected ? nodesById.get(selected) : undefined;
   panel.hidden = !n;
   if (!n) return;
@@ -599,6 +603,99 @@ addEventListener("keydown", (e) => {
     search.focus();
   }
 });
+
+// ---------- Network overview ----------
+
+async function openNetwork() {
+  selected = undefined;
+  focusSet = new Set();
+  refreshStyles();
+  networkView = { loading: true, info: networkView?.info };
+  renderPanel();
+  try {
+    const res = await fetch("api/network");
+    networkView = res.ok ? { info: await res.json() } : { error: (await res.json()).error ?? t.failed };
+  } catch (e) {
+    networkView = { error: (e as Error).message };
+  }
+  if (networkView) renderPanel();
+}
+
+function renderNetwork(panel: HTMLElement) {
+  panel.hidden = false;
+  const v = networkView!;
+  const n = v.info;
+  const row = (k: string, val: unknown, cls = "") => (val == null || val === "" ? "" : `<dt>${k}</dt><dd class="${cls}">${esc(val)}</dd>`);
+  const head = `<header><div><h2>${t.network}</h2><div class="sub">${esc(n?.dataset?.networkName ?? graph.networks[0]?.name ?? "")}</div></div>
+    <button class="close" title="${t.close}" aria-label="${t.close}">×</button></header>`;
+  if (!n) {
+    panel.innerHTML = head + (v.error ? `<div class="note err">${esc(v.error)}</div>` : `<div class="spinner"></div>`);
+  } else {
+    const main = n.partitions[0]?.id;
+    const findings = [
+      n.partitions.length > 1 ? t.split(n.partitions.length) : "",
+      n.routers >= 28 ? t.nearLimit(n.routers) : "",
+      n.omrPrefixes.length > 1 ? t.severalOmr(n.omrPrefixes.length) : "",
+      n.omrPrefixes.length === 0 && n.routers ? t.noOmr : "",
+    ].filter(Boolean);
+    const d = n.dataset ?? {};
+    panel.innerHTML = `${head}
+      <dl>
+        ${row(t.channel, d.channel)}
+        ${row(t.panId, d.panId, "mono")}
+        ${row(t.extPanId, d.extPanId, "mono")}
+        ${row(t.meshLocal, d.meshLocalPrefix, "mono")}
+        ${row(t.routers, t.routersOf(n.routers, n.maxRouters))}
+        ${row(t.updated, fmtTime(graph.networks[0]?.collectedAt))}
+      </dl>
+      <div class="actions"><button class="btn" id="refresh" ${status?.actions === false ? "disabled" : ""}>${t.refresh}</button></div>
+      <h3>${t.findings}</h3>
+      <div class="note ${findings.length ? "warn" : "ok"}">${findings.length ? findings.map(esc).join("<br>") : t.noFindings}</div>
+      ${
+        n.partitions.length > 1
+          ? `<h3>${t.partitions}</h3><ul class="rows" style="margin-bottom:18px">${n.partitions
+              .map((p) => `<li><span class="name mono">${esc(p.id)}</span><span class="val">${t.routersIn(p.routers)}</span></li>`)
+              .join("")}</ul>`
+          : ""
+      }
+      <h3>${t.omr}</h3>
+      <ul class="rows" style="margin-bottom:18px">${n.omrPrefixes
+        .map((p) => `<li><span class="name mono">${esc(p.prefix)}</span><span class="val">${t.devicesIn(p.devices)}</span></li>`)
+        .join("")}</ul>
+      <h3>${t.borderRouters} (${n.borderRouters.length})</h3>
+      <ul class="rows" style="margin-bottom:18px">${n.borderRouters
+        .map(
+          (b) => `<li class="link"><span class="name">${esc(b.name)}${b.own ? ` <span class="badge">${t.thisOne}</span>` : ""}</span>
+          <span class="val small">${esc([b.vendor && b.model ? `${b.vendor} ${b.model}` : b.vendor, b.threadVersion ? `Thread ${b.threadVersion}` : "", (b.sources ?? []).join("+")].filter(Boolean).join(" · "))}${
+            b.partitionId && main && b.partitionId !== main ? ` · <span class="q2">${esc(t.otherPartition(b.partitionId))}</span>` : ""
+          }</span></li>`,
+        )
+        .join("")}</ul>
+      ${
+        n.otherNetworks.length
+          ? `<h3>${t.otherNetworks}</h3><ul class="rows">${n.otherNetworks
+              .map((o) => `<li class="link"><span class="name">${esc(o.name || t.unknownNetwork)}</span><span class="val small">${esc(o.borderRouters.join(", "))}</span></li>`)
+              .join("")}</ul>`
+          : ""
+      }`;
+  }
+  panel.querySelector(".close")!.addEventListener("click", () => {
+    networkView = undefined;
+    renderPanel();
+    panel.hidden = true;
+  });
+  panel.querySelector("#refresh")?.addEventListener("click", async (e) => {
+    const btn = e.currentTarget as HTMLButtonElement;
+    btn.disabled = true;
+    btn.textContent = t.running;
+    const res = await fetch("api/refresh", { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" });
+    const body = await res.json().catch(() => ({}));
+    toast(res.ok ? t.refreshed : (body.error ?? t.failed), res.ok);
+    await openNetwork();
+  });
+}
+
+document.getElementById("network")!.addEventListener("click", () => void openNetwork());
 
 // ---------- Adding devices ----------
 
