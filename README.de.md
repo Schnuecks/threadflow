@@ -12,6 +12,7 @@
 - **Die schwächsten Verbindungen** des ganzen Netzes in einer Liste
 - **Geräte-Aktionen:** Gerät identifizieren (es blinkt oder piept), den im Gerät gespeicherten Namen setzen, neu interviewen, anpingen. Sehen, welche Controller (Fabrics) ein Gerät steuern, es per Code und QR-Code mit einem weiteren Controller teilen oder einen Controller entfernen. Den Fabric des Matter-Servers selbst kann man nicht entfernen, und beim Entfernen muss man den Gerätenamen eintippen. Jede Aktion fragt vorher nach und erscheint im Verlauf des Geräts.
 - **Live:** Änderungen erscheinen sofort
+- **Das ganze Netz:** Ein Klick auf den Netznamen zeigt Kanal, PAN-IDs und Mesh-Local-Präfix (nie die Schlüssel), Zahl der Router, Partitionen, OMR-Präfixe, alle Border Router und andere Thread-Netze in der Nähe, mit verständlichen Hinweisen, etwa wenn das Netz zerfallen ist
 - **Geräte koppeln:** Kopplungscode eintippen oder einfügen, oder den QR-Code mit der Kamera scannen. ThreadFlow prüft den Code vorher, sagt dir, was nötig ist (Tastendruck, Hersteller-App, Bluetooth), gibt dem Matter-Server bei Bedarf die Thread-Zugangsdaten vom Border Router und benennt das Gerät gleich.
 
 ## Voraussetzungen

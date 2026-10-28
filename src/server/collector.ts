@@ -82,6 +82,17 @@ export class Collector {
     return this.status.borderRouter.connected ? this.status.borderRouter.url : undefined;
   }
 
+  /** Raw sources for the network overview */
+  get networkSources() {
+    return { diagnostics: this.diagnostics, borderRouters: this.borderRouters, otbr: this.otbr };
+  }
+
+  /** Query fresh diagnostics over the radio now instead of waiting for the timer */
+  async refreshNow() {
+    this.lastRadio = 0;
+    await this.tick();
+  }
+
   /** A Matter node as the server knows it */
   node(nodeId: number): MatterNode | undefined {
     return this.nodes.get(nodeId);
