@@ -379,10 +379,19 @@ function linkTraffic(l: GraphLink): number | undefined {
   return Math.min(...(rates as number[]));
 }
 
+/** Busiest link of the mesh; levels are relative to it, so quiet and busy networks both show contrast */
+let maxTraffic = 0;
+
 /** 0 quiet … 3 busy */
 function flowLevel(l: L) {
   const t = l.traffic;
-  return t == null || t < 3 ? 0 : t < 15 ? 1 : t < 60 ? 2 : 3;
+  if (t == null || t < 1 || !maxTraffic) return 0;
+  const r = t / maxTraffic;
+  return r > 0.66 ? 3 : r > 0.33 ? 2 : r > 0.1 ? 1 : 0;
+}
+
+function updateMaxTraffic(links: GraphLink[]) {
+  maxTraffic = Math.max(0, ...links.map((l) => linkTraffic(l) ?? 0));
 }
 
 const flowSignature = () =>
@@ -573,6 +582,7 @@ function update(next: Graph) {
   const newKeys = new Set([...nodesById.keys(), ...next.links.map((l) => `${l.source}|${l.target}`)]);
   const structural = oldKeys.size !== newKeys.size || [...newKeys].some((k) => !oldKeys.has(k));
   const flowBefore = flowSignature();
+  updateMaxTraffic(next.links);
   if (structural || looksChanged.length) {
     fg.graphData({ nodes: [...nodesById.values()], links: next.links.map((l) => ({ ...l, traffic: linkTraffic(l) })) });
   } else {
