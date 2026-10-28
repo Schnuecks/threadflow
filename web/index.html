@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="color-scheme" content="dark" />
+    <title>ThreadFlow</title>
+    <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Ccircle cx='16' cy='7' r='4' fill='%2338e1c6'/%3E%3Ccircle cx='7' cy='24' r='4' fill='%237aa2ff'/%3E%3Ccircle cx='25' cy='24' r='4' fill='%237aa2ff'/%3E%3Cpath d='M16 7 7 24h18z' fill='none' stroke='%2338e1c6' stroke-width='2'/%3E%3C/svg%3E" />
+    <link rel="stylesheet" href="./style.css" />
+  </head>
+  <body>
+    <div id="graph"></div>
+
+    <header class="bar">
+      <div class="brand">
+        <svg viewBox="0 0 32 32" aria-hidden="true"><circle cx="16" cy="7" r="4" /><circle cx="7" cy="24" r="4" /><circle cx="25" cy="24" r="4" /><path d="M16 7 7 24h18z" /></svg>
+        <span>ThreadFlow</span>
+      </div>
+      <div id="network" class="network"></div>
+      <input id="search" type="search" autocomplete="off" />
+      <div id="sources" class="sources"></div>
+    </header>
+
+    <aside id="summary" class="card summary"></aside>
+    <aside id="panel" class="card panel" hidden></aside>
+    <div id="legend" class="legend"></div>
+    <div id="empty" class="empty" hidden></div>
+
+    <script type="module" src="./main.ts"></script>
+  </body>
+</html>

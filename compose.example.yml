@@ -1,0 +1,12 @@
+services:
+  threadflow:
+    image: ghcr.io/schnuecks/threadflow:latest
+    container_name: threadflow
+    restart: unless-stopped
+    # Host network: finds the Matter server and the border router on localhost without configuration
+    network_mode: host
+    environment:
+      # Optional, found automatically otherwise
+      # MATTER_SERVER_URL: ws://192.168.1.10:5580/ws
+      # OTBR_URL: http://192.168.1.10:8081
+      PORT: 8080

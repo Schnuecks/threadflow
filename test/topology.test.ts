@@ -1,0 +1,154 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { buildGraph, extFromNumber, ip6, type DiagNetwork, type MatterNode } from "../src/server/topology.ts";
+import { parseLossless } from "../src/server/matter.ts";
+
+// A small made-up mesh:
+//   router 0x0400 (border router "Kitchen", leader)
+//   router 0x0800 (Matter lamp, node 5)
+//   router 0x0c00 (only referenced by the others, e.g. the border router the Matter server talks through)
+//   child  0x0401 (Matter plug, node 6, a full Thread device under 0x0400)
+//   node 7: sleepy sensor, parent 0x0800, not in the diagnostics
+//   node 8: router-eligible device missing from the diagnostics, hears two routers
+const EXT_BR = "AAAAAAAAAAAAAA01";
+const EXT_LAMP = "AAAAAAAAAAAAAA02";
+const EXT_PLUG = "AAAAAAAAAAAAAA03";
+const EXT_HIDDEN = "AAAAAAAAAAAAAA04";
+
+const route = (entries: [number, number, number][]) => ({
+  entries: entries.map(([routerId, linkQualityIn, linkQualityOut]) => ({ routerId, linkQualityIn, linkQualityOut, routeCost: 1 })),
+});
+
+const diagnostics: DiagNetwork[] = [
+  {
+    networkName: "Home",
+    extPanIdHex: "1111222233334444",
+    collectedAt: 1_000,
+    nodes: [
+      {
+        extMacAddress: EXT_BR,
+        rloc16: 0x0400,
+        leaderData: { partitionId: 42, leaderRouterId: 1 },
+        route64: route([[2, 3, 2], [3, 1, 1]]),
+        childTable: [{ childId: 1 }, { childId: 2 }],
+        ipv6Addresses: ["FD000000000000000000000000000001"],
+      },
+      {
+        extMacAddress: EXT_LAMP,
+        rloc16: 0x0800,
+        leaderData: { partitionId: 42, leaderRouterId: 1 },
+        route64: route([[1, 2, 3], [3, 0, 0]]),
+        childTable: [{ childId: 1 }],
+        ipv6Addresses: ["FD00000000000000000000000000000A"],
+      },
+      { extMacAddress: EXT_PLUG, rloc16: 0x0401, mode: { ftd: true }, ipv6Addresses: ["FD00000000000000000000000000000B"] },
+    ],
+  },
+];
+
+const neighbor = (ext: bigint, rloc16: number, rssi: number, fer = 0, isChild = false) => ({
+  "0": ext, "2": rloc16, "5": 3, "6": rssi, "8": fer, "13": isChild,
+});
+
+const nodes: MatterNode[] = [
+  { node_id: 5, available: true, attributes: { "0/53/1": 5, "0/40/5": "Lamp", "0/53/7": [neighbor(BigInt("0x" + EXT_BR), 0x0400, -70, 12)] } },
+  { node_id: 6, available: true, attributes: { "0/53/1": 4, "0/40/5": "", "0/40/3": "Smart Plug" } },
+  { node_id: 7, available: false, attributes: { "0/53/1": 2, "0/40/5": "Sensor", "0/70/0": 1, "0/53/7": [neighbor(BigInt("0x" + EXT_LAMP), 0x0800, -80)] } },
+  {
+    node_id: 8,
+    available: true,
+    attributes: { "0/53/1": 5, "0/40/5": "Hidden", "0/53/7": [neighbor(BigInt("0x" + EXT_BR), 0x0400, -60), neighbor(BigInt("0x" + EXT_LAMP), 0x0800, -65)] },
+  },
+  // Not a Thread device: must not appear
+  { node_id: 9, available: true, attributes: { "0/40/5": "Wi-Fi thing" } },
+];
+
+const addresses = new Map([
+  [5, ["fd00::a"]],
+  [6, ["fd00::b"]],
+]);
+
+const graph = buildGraph({
+  diagnostics,
+  borderRouters: [{ extAddressHex: EXT_BR, hostname: "Kitchen.local", vendorName: "Apple", modelName: "BorderRouter" }],
+  nodes,
+  addresses,
+  knownRouters: [{ extAddress: EXT_HIDDEN.toLowerCase(), rloc16: 0x0c00 }],
+  now: 5,
+});
+const node = (id: string) => graph.nodes.find((n) => n.id === id)!;
+const link = (a: string, b: string) => graph.links.find((l) => (l.source === a && l.target === b) || (l.source === b && l.target === a));
+
+test("routers from the diagnostics, named after border router or Matter label", () => {
+  assert.equal(node(EXT_BR).name, "Kitchen");
+  assert.equal(node(EXT_BR).kind, "border_router");
+  assert.equal(node(EXT_BR).role, "leader");
+  assert.equal(node(EXT_LAMP).name, "Lamp");
+  assert.equal(node(EXT_LAMP).matterNodeId, 5);
+  assert.equal(node(EXT_LAMP).role, "router");
+  assert.deepEqual(graph.networks, [{ name: "Home", extPanId: "1111222233334444", partitionId: 42, leaderRouterId: 1, collectedAt: 1_000 }]);
+});
+
+test("a full Thread child from the diagnostics hangs off its parent router", () => {
+  assert.equal(node(EXT_PLUG).role, "reed");
+  assert.equal(node(EXT_PLUG).name, "Smart Plug (6)");
+  assert.equal(link(EXT_BR, EXT_PLUG)?.type, "child");
+});
+
+test("a router only referenced by others is added from the known routers", () => {
+  const hidden = node(EXT_HIDDEN);
+  assert.equal(hidden.rloc16, 0x0c00);
+  assert.equal(hidden.role, "router");
+  assert.equal(link(EXT_BR, EXT_HIDDEN)?.lqIn, 1);
+  // 0x0800 cannot hear 0x0c00 (link quality 0): no link
+  assert.equal(link(EXT_LAMP, EXT_HIDDEN), undefined);
+});
+
+test("router links keep link quality from the source's point of view", () => {
+  const l = link(EXT_BR, EXT_LAMP)!;
+  assert.equal(l.type, "router");
+  const fromBr = l.source === EXT_BR;
+  assert.equal(fromBr ? l.lqIn : l.lqOut, 3);
+  assert.equal(fromBr ? l.lqOut : l.lqIn, 2);
+});
+
+test("neighbor tables add RSSI and frame errors to existing links", () => {
+  const l = link(EXT_BR, EXT_LAMP)!;
+  assert.equal(l.rssi, -70);
+  assert.equal(l.frameErrorRate, 0.12);
+});
+
+test("sleepy end device links to its only neighbor and lowers the parent's hidden child count", () => {
+  const sensor = node("matter:7");
+  assert.equal(sensor.role, "sleepy_end_device");
+  assert.equal(sensor.available, false);
+  const l = link(EXT_LAMP, "matter:7")!;
+  assert.equal(l.type, "child");
+  assert.equal(l.rssi, -80);
+  assert.equal(node(EXT_LAMP).hiddenChildren, 0);
+  // the border router had 2 children, one of them is the plug
+  assert.equal(node(EXT_BR).hiddenChildren, 1);
+});
+
+test("a device with several neighbors and no diagnostics gets no guessed parent", () => {
+  assert.equal(node("matter:8").role, "unknown");
+  assert.equal(graph.links.filter((l) => l.source === "matter:8" || l.target === "matter:8").length, 0);
+});
+
+test("non-Thread Matter devices are left out", () => {
+  assert.equal(graph.nodes.some((n) => n.matterNodeId === 9), false);
+  assert.equal(graph.nodes.length, 6);
+});
+
+test("ip6 normalises both notations", () => {
+  assert.equal(ip6("fd00::a"), "FD00000000000000000000000000000A");
+  assert.equal(ip6("fd00:0:0:0:0:0:0:a%wpan0"), "FD00000000000000000000000000000A");
+  assert.equal(ip6("FD00000000000000000000000000000A"), "FD00000000000000000000000000000A");
+});
+
+test("extended addresses survive JSON parsing as BigInt", () => {
+  const parsed = parseLossless('{"0": 12297829382473034410}');
+  assert.equal(typeof parsed["0"], "bigint");
+  assert.equal(extFromNumber(parsed["0"]), "AAAAAAAAAAAAAAAA");
+  assert.equal(extFromNumber(1.5), undefined);
+});

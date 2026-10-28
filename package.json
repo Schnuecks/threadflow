@@ -1,0 +1,30 @@
+{
+  "name": "threadflow",
+  "version": "0.1.0",
+  "description": "3D view and management of Thread networks, on top of the Matter server and the OpenThread border router",
+  "license": "AGPL-3.0-only",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=26"
+  },
+  "scripts": {
+    "dev": "node --watch src/server/main.ts & vite",
+    "build": "vite build",
+    "start": "node src/server/main.ts",
+    "check": "tsc --noEmit",
+    "test": "node --test 'test/**/*.test.ts'"
+  },
+  "dependencies": {
+    "3d-force-graph": "1.80.1",
+    "d3-force-3d": "3.0.6",
+    "three": "0.186.1",
+    "three-spritetext": "1.10.0"
+  },
+  "devDependencies": {
+    "@types/node": "26.6.5",
+    "@types/three": "0.186.0",
+    "typescript": "7.0.2",
+    "vite": "8.3.5"
+  }
+}

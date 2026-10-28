@@ -1,0 +1,248 @@
+// Keeps the picture of the mesh up to date: finds the Matter server and the border router,
+// listens to node events and refreshes the Thread diagnostics on a timer.
+//
+// Radio traffic is kept low on purpose: the Matter server's cached diagnostics are read every
+// minute, a fresh MeshCoP query and the neighbor tables only every `diagRefresh`. Sleepy devices
+// are never polled; their neighbor table comes from the last subscription report.
+
+import type { Graph, SourceStatus } from "../shared/graph.ts";
+import { MatterClient } from "./matter.ts";
+import { otbrNode, type OtbrNode } from "./otbr.ts";
+import { buildGraph, isThreadNode, type BorderRouter, type DiagNetwork, type MatterNode } from "./topology.ts";
+
+export interface CollectorOptions {
+  /** Fixed Matter server URL; without it the usual places are tried */
+  matterUrl?: string;
+  /** Fixed border router REST URL; without it the OpenThread border routers on the network are tried */
+  otbrUrl?: string;
+  /** How often to refresh diagnostics and neighbor tables over the radio (ms) */
+  diagRefresh: number;
+  /** How often to read the cached state (ms) */
+  poll: number;
+  log: (...args: unknown[]) => void;
+}
+
+const MATTER_CANDIDATES = [
+  "ws://localhost:5580/ws",
+  // Home Assistant add-on
+  "ws://core-matter-server:5580/ws",
+  "ws://matter-server:5580/ws",
+  "ws://host.docker.internal:5580/ws",
+];
+const OTBR_PORT = 8081;
+
+type Listener = (type: "graph" | "status", data: unknown) => void;
+
+export class Collector {
+  graph: Graph = { networks: [], nodes: [], links: [], builtAt: 0 };
+  status: SourceStatus = { matterServer: { connected: false }, borderRouter: { connected: false } };
+
+  private matter: MatterClient | undefined;
+  private nodes = new Map<number, MatterNode>();
+  private addresses = new Map<number, string[]>();
+  private borderRouters: BorderRouter[] = [];
+  private diagnostics: DiagNetwork[] = [];
+  private otbr: OtbrNode | undefined;
+  private lastRadio = 0;
+  private listeners = new Set<Listener>();
+  private timer: NodeJS.Timeout | undefined;
+  private rebuildTimer: NodeJS.Timeout | undefined;
+  private busy = false;
+
+  private opts: CollectorOptions;
+
+  constructor(opts: CollectorOptions) {
+    this.opts = opts;
+  }
+
+  subscribe(fn: Listener) {
+    this.listeners.add(fn);
+    return () => this.listeners.delete(fn);
+  }
+
+  start() {
+    void this.tick();
+    this.timer = setInterval(() => void this.tick(), this.opts.poll);
+  }
+
+  stop() {
+    clearInterval(this.timer);
+    this.matter?.close();
+  }
+
+  private emit(type: "graph" | "status", data: unknown) {
+    for (const fn of this.listeners) fn(type, data);
+  }
+
+  private setStatus(patch: Partial<SourceStatus>) {
+    this.status = { ...this.status, ...patch };
+    this.emit("status", this.status);
+  }
+
+  private scheduleRebuild() {
+    clearTimeout(this.rebuildTimer);
+    this.rebuildTimer = setTimeout(() => {
+      this.graph = buildGraph({
+        diagnostics: this.diagnostics,
+        borderRouters: this.borderRouters,
+        nodes: [...this.nodes.values()],
+        addresses: this.addresses,
+        knownRouters:
+          this.otbr?.extAddress && this.otbr.rloc16 && (this.otbr.state === "router" || this.otbr.state === "leader")
+            ? [{ extAddress: this.otbr.extAddress, rloc16: parseInt(this.otbr.rloc16, 16) }]
+            : [],
+      });
+      this.emit("graph", this.graph);
+    }, 300);
+  }
+
+  /** Connect to the first Matter server that answers and start listening for node events */
+  private async connectMatter(): Promise<MatterClient> {
+    if (this.matter?.connected) return this.matter;
+    const candidates = this.opts.matterUrl ? [this.opts.matterUrl] : MATTER_CANDIDATES;
+    let lastError = "";
+    for (const url of candidates) {
+      const client = new MatterClient(
+        url,
+        (event, data) => this.onEvent(event, data),
+        () => {
+          this.opts.log(`Matter server ${url}: connection lost`);
+          this.setStatus({ matterServer: { url, connected: false, error: "connection lost" } });
+        },
+      );
+      try {
+        await client.connect(candidates.length > 1 ? 3_000 : 10_000);
+        const nodes = await client.command<MatterNode[]>("start_listening");
+        this.nodes = new Map(nodes.map((n) => [n.node_id, n]));
+        this.matter = client;
+        this.opts.log(`Matter server ${url}: ${client.info?.sdk_version ?? "connected"}, ${nodes.length} nodes`);
+        this.setStatus({ matterServer: { url, connected: true, version: client.info?.sdk_version } });
+        return client;
+      } catch (e) {
+        client.close();
+        lastError = (e as Error).message;
+      }
+    }
+    throw new Error(this.opts.matterUrl ? lastError : `no Matter server found (tried ${candidates.join(", ")})`);
+  }
+
+  private onEvent(event: string, data: any) {
+    switch (event) {
+      case "node_added":
+      case "node_updated":
+        this.nodes.set(data.node_id, data);
+        break;
+      case "node_removed":
+        this.nodes.delete(data);
+        break;
+      case "attribute_updated": {
+        const [nodeId, path, value] = data as [number, string, unknown];
+        const node = this.nodes.get(nodeId);
+        if (!node) return;
+        node.attributes[path] = value;
+        // Only changes that affect the graph trigger a rebuild
+        if (!path.startsWith("0/53/") && !path.startsWith("0/40/")) return;
+        break;
+      }
+      default:
+        return;
+    }
+    this.scheduleRebuild();
+  }
+
+  private async findBorderRouter() {
+    const tried = new Set<string>();
+    const candidates = this.opts.otbrUrl
+      ? [this.opts.otbrUrl]
+      : [
+          ...this.borderRouters
+            .filter((b: any) => b.vendorName === "OpenThread")
+            .flatMap((b: any) => (b.addresses ?? []).filter((a: string) => /^\d+\.\d+\.\d+\.\d+$/.test(a)))
+            .map((a: string) => `http://${a}:${OTBR_PORT}`),
+          `http://localhost:${OTBR_PORT}`,
+          `http://host.docker.internal:${OTBR_PORT}`,
+        ];
+    for (const url of candidates) {
+      if (tried.has(url)) continue;
+      tried.add(url);
+      try {
+        const node = await otbrNode(url, 3_000);
+        this.otbr = node;
+        if (this.status.borderRouter.url !== url || !this.status.borderRouter.connected)
+          this.opts.log(`Border router ${url}: ${node.networkName ?? "?"}, ${node.state ?? "?"}`);
+        this.setStatus({ borderRouter: { url, connected: true } });
+        return;
+      } catch (e) {
+        if (this.opts.otbrUrl) {
+          this.setStatus({ borderRouter: { url, connected: false, error: (e as Error).message } });
+          return;
+        }
+      }
+    }
+    this.otbr = undefined;
+    this.setStatus({ borderRouter: { connected: false, error: "no OpenThread border router REST API found" } });
+  }
+
+  private async tick() {
+    if (this.busy) return;
+    this.busy = true;
+    try {
+      const matter = await this.connectMatter();
+      this.borderRouters = await matter.command<BorderRouter[]>("get_thread_border_routers").catch(() => this.borderRouters);
+      const radio = Date.now() - this.lastRadio >= this.opts.diagRefresh;
+      this.diagnostics = await this.readDiagnostics(matter, radio);
+      if (radio) {
+        await this.readNodes(matter);
+        this.lastRadio = Date.now();
+      }
+      await this.findBorderRouter();
+      this.scheduleRebuild();
+    } catch (e) {
+      const error = (e as Error).message;
+      if (this.status.matterServer.error !== error) this.opts.log(error);
+      this.setStatus({ matterServer: { ...this.status.matterServer, connected: false, error } });
+    } finally {
+      this.busy = false;
+    }
+  }
+
+  private async readDiagnostics(matter: MatterClient, fresh: boolean): Promise<DiagNetwork[]> {
+    const cached = await matter.command<DiagNetwork | DiagNetwork[]>("get_thread_diagnostics").catch(() => []);
+    const nets = (Array.isArray(cached) ? cached : [cached]).filter((n) => n?.extPanIdHex);
+    if (!fresh) return nets.length ? nets : this.diagnostics;
+    const out: DiagNetwork[] = [];
+    for (const net of nets) {
+      try {
+        const r = await matter.command<DiagNetwork | DiagNetwork[]>(
+          "get_thread_diagnostics",
+          { ext_pan_id: net.extPanIdHex!.toLowerCase(), force: true },
+          120_000,
+        );
+        out.push(...(Array.isArray(r) ? r : [r]).filter((x) => x?.nodes));
+      } catch (e) {
+        this.opts.log(`Diagnostics for ${net.networkName ?? net.extPanIdHex} not refreshed: ${(e as Error).message}`);
+        out.push(net);
+      }
+    }
+    return out;
+  }
+
+  /** Neighbor tables and addresses of the Thread devices that are awake */
+  private async readNodes(matter: MatterClient) {
+    for (const n of this.nodes.values()) {
+      if (!isThreadNode(n) || !n.available) continue;
+      const sleepy = Object.keys(n.attributes).some((k) => k.startsWith("0/70/"));
+      try {
+        if (!sleepy) {
+          const r = await matter.command<Record<string, unknown>>("read_attribute", { node_id: n.node_id, attribute_path: "0/53/7" });
+          const table = r?.["0/53/7"];
+          if (Array.isArray(table)) n.attributes["0/53/7"] = table;
+        }
+        const ips = await matter.command<string[]>("get_node_ip_addresses", { node_id: n.node_id, prefer_cache: true });
+        if (Array.isArray(ips)) this.addresses.set(n.node_id, ips);
+      } catch (e) {
+        this.opts.log(`Node ${n.node_id}: ${(e as Error).message}`);
+      }
+    }
+  }
+}

@@ -1,0 +1,58 @@
+# ThreadFlow
+
+**Dein Thread-Netz in 3D.** ThreadFlow zeigt alle Router, Border Router und Endgeräte deines Thread-Netzes als lebendigen 3D-Graphen: wer wen hört, wie gut, und welche Verbindungen schwach sind.
+
+[English](README.md)
+
+## Was du siehst
+
+- **Das Netz in Ebenen:** Border Router oben, das Router-Rückgrat in der Mitte, Endgeräte und schlafende Sensoren unten
+- **Linkqualität auf einen Blick:** grüne, gelbe und rote Verbindungen aus den Thread-Routingtabellen, dazu Signalstärke (dBm) und Fehlerrate, die die Matter-Geräte melden
+- **Jedes Gerät:** Rolle, erweiterte Adresse, RLOC16, Matter-Knoten, Hersteller und Fehlerzähler im Seitenfeld
+- **Die schwächsten Verbindungen** des ganzen Netzes in einer Liste
+- **Live:** Änderungen erscheinen sofort
+
+## Voraussetzungen
+
+- Der [matter.js-Server](https://github.com/matter-js/matterjs-server) mit Thread-Netz. Er liefert die Thread-Diagnose; mit dem älteren python-matter-server sieht ThreadFlow nur die Matter-Geräte, nicht die Router dazwischen.
+- Optional: die REST-API eines **OpenThread Border Routers** (Port 8081)
+
+## Schnellstart
+
+```sh
+docker run -d --name threadflow --network host ghcr.io/schnuecks/threadflow:latest
+```
+
+Dann `http://<host>:8080` öffnen. ThreadFlow sucht den Matter-Server unter den üblichen Adressen und den Border Router über den Matter-Server. Klappt das nicht, gibst du die Adressen selbst an:
+
+| Variable | Standard | Bedeutung |
+| --- | --- | --- |
+| `MATTER_SERVER_URL` | automatisch | WebSocket-Adresse des Matter-Servers, z. B. `ws://192.168.1.10:5580/ws` |
+| `OTBR_URL` | automatisch | REST-API des OpenThread Border Routers, z. B. `http://192.168.1.10:8081` |
+| `DIAG_REFRESH_SECONDS` | `300` | Wie oft die Thread-Diagnose über Funk abgefragt wird |
+| `PORT` | `8080` | Port der Weboberfläche |
+
+Ein Compose-Beispiel steht in [compose.example.yml](compose.example.yml).
+
+ThreadFlow hat keine eigene Anmeldung. Betreibe es im Heimnetz oder hinter einem Reverse Proxy mit Anmeldung.
+
+## Wie es funktioniert
+
+ThreadFlow liest nur. Die Thread-Diagnose des Matter-Servers liefert die Router und ihre Verbindungen, die Matter-Geräte liefern Namen, Erreichbarkeit und ihre Nachbartabellen. Damit wenig Funkverkehr entsteht, fragt ThreadFlow die Diagnose nur alle fünf Minuten frisch ab und weckt schlafende Geräte nie.
+
+## Entwicklung
+
+```sh
+npm install
+npm run dev    # Server auf :8080, Client mit Hot Reload auf :5173
+npm test
+npm run check  # Typprüfung
+```
+
+Node 26 führt die TypeScript-Quellen des Servers direkt aus.
+
+## Lizenz
+
+[AGPL-3.0](LICENSE)
+
+Wenn dir ThreadFlow hilft, kannst du mir [auf Ko-fi einen Kaffee ausgeben](https://ko-fi.com/schnuecks).
