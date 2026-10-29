@@ -11,6 +11,7 @@
 - **Das Netz in Ebenen:** Border Router oben, das Router-Rückgrat in der Mitte, Endgeräte und schlafende Sensoren unten
 - **Linkqualität auf einen Blick:** grüne, gelbe und rote Verbindungen aus den Thread-Routingtabellen, dazu Signalstärke (dBm) und Fehlerrate, die die Matter-Geräte melden
 - **Jedes Gerät:** Rolle, erweiterte Adresse, RLOC16, Matter-Knoten, Hersteller und Fehlerzähler im Seitenfeld
+- **Vorher und nachher:** Kurven für Fehlerquote, Signal und Datenfluss zu jedem Gerät und jeder Verbindung; markiere eine Änderung („Border Router versetzt“), und ThreadFlow vergleicht das Netz davor und danach. Kanal- und Präfixwechsel werden von selbst markiert.
 - **Datenfluss:** Auf belebten Verbindungen laufen die Partikel schneller und dichter, gemessen an der aktivsten Verbindung deines Netzes, berechnet aus den Paketzählern der Router (Thread zählt pro Gerät, deshalb zeigt eine Verbindung die Rate ihres ruhigeren Endes)
 - **Fokus:** Doppelklick auf ein Gerät (oder *Fokus* im Seitenfeld) blendet alles aus, was mehr als 1, 2 oder 3 Funksprünge entfernt ist
 - **Die schwächsten Verbindungen** des ganzen Netzes in einer Liste

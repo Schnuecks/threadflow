@@ -24,13 +24,14 @@ const about = {
   license: String(pkg.license ?? ""),
 };
 
+const history = new History(env.DATA_DIR ?? "/data");
 const collector = new Collector({
   matterUrl: env.MATTER_SERVER_URL || undefined,
   otbrUrl: env.OTBR_URL || undefined,
   diagRefresh: Number(env.DIAG_REFRESH_SECONDS ?? 300) * 1000,
   poll: 60_000,
   actions: env.READ_ONLY !== "true",
-  history: new History(env.DATA_DIR ?? "/data"),
+  history,
   log,
 });
 const actions = new Actions(collector, log);
@@ -158,12 +159,50 @@ async function postParseCode(req: http.IncomingMessage, res: http.ServerResponse
   }
 }
 
+const HOUR = 3600_000;
+const clampHours = (v: string | null, def: number) => Math.min(14 * 24, Math.max(1, Number(v) || def));
+
+async function postMarker(req: http.IncomingMessage, res: http.ServerResponse) {
+  if (!sameOrigin(req)) return json(res, 403, { error: "cross-origin request refused" });
+  try {
+    const body = await readJson(req);
+    const label = String(body.label ?? "").trim();
+    if (!label) return json(res, 400, { error: "the marker needs a label" });
+    const at = Number(body.at) || Date.now();
+    if (at > Date.now() + 60_000) return json(res, 400, { error: "markers cannot lie in the future" });
+    const m = history.addMarker(label, at);
+    collector.emit("markers", history.markers(Date.now() - 14 * 24 * HOUR));
+    json(res, 200, m);
+  } catch (e) {
+    json(res, e instanceof ActionError ? e.status : 500, { error: (e as Error).message });
+  }
+}
+
 const server = http.createServer((req, res) => {
   const url = new URL(req.url ?? "/", "http://localhost");
+  if (url.pathname === "/api/markers" && req.method === "POST") return void postMarker(req, res);
+  const delMarker = /^\/api\/markers\/(\d+)$/.exec(url.pathname);
+  if (delMarker && req.method === "DELETE") {
+    if (!sameOrigin(req)) return json(res, 403, { error: "cross-origin request refused" });
+    const ok = history.deleteMarker(Number(delMarker[1]));
+    collector.emit("markers", history.markers(Date.now() - 14 * 24 * HOUR));
+    return json(res, ok ? 200 : 404, { ok });
+  }
   if (url.pathname === "/api/actions" && req.method === "POST") return void postAction(req, res);
   if (url.pathname === "/api/parse-code" && req.method === "POST") return void postParseCode(req, res);
   if (url.pathname === "/api/refresh" && req.method === "POST") return void postRefresh(req, res);
   if (req.method !== "GET") return json(res, 405, { error: "method not allowed" });
+  const deviceHistory = /^\/api\/history\/device\/([^/]+)$/.exec(url.pathname);
+  if (deviceHistory) {
+    const hours = clampHours(url.searchParams.get("hours"), 24);
+    return json(res, 200, history.deviceHistory(decodeURIComponent(deviceHistory[1]), Date.now() - hours * HOUR));
+  }
+  const compare = /^\/api\/compare\/(\d+)$/.exec(url.pathname);
+  if (compare) {
+    const m = history.markers().find((x) => x.id === Number(compare[1]));
+    if (!m) return json(res, 404, { error: "unknown marker" });
+    return json(res, 200, { marker: m, ...history.compare(m.at, clampHours(url.searchParams.get("hours"), 3) * HOUR) });
+  }
   const fabrics = /^\/api\/nodes\/(\d+)\/fabrics$/.exec(url.pathname);
   if (fabrics)
     return void actions.fabrics(Number(fabrics[1])).then(
@@ -179,6 +218,8 @@ const server = http.createServer((req, res) => {
       return json(res, 200, about);
     case "/api/actions":
       return json(res, 200, actions.log);
+    case "/api/markers":
+      return json(res, 200, history.markers(Date.now() - clampHours(url.searchParams.get("hours"), 14 * 24) * HOUR));
     case "/api/health":
       return json(res, 200, collector.health ?? null);
     case "/api/network":
@@ -190,6 +231,7 @@ const server = http.createServer((req, res) => {
       send("graph", collector.graph);
       send("actions", actions.log);
       if (collector.health) send("health", collector.health);
+      send("markers", history.markers(Date.now() - 14 * 24 * HOUR));
       const off = collector.subscribe(send);
       const ping = setInterval(() => res.write(": ping\n\n"), 25_000);
       req.on("close", () => (off(), clearInterval(ping)));
