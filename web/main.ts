@@ -1017,6 +1017,22 @@ addEventListener("keydown", (e) => {
   }
 });
 
+// ---------- Announced changes ----------
+
+const pendingChip = document.getElementById("pending")!;
+animate(() => {
+  const p = health?.pending;
+  pendingChip.hidden = !p;
+  if (!p) return;
+  const left = Math.round((p.at - Date.now()) / 1000);
+  const text =
+    left > 0 ? t.switchIn(String(p.channel ?? "?"), `${Math.floor(left / 60)}:${String(left % 60).padStart(2, "0")}`) : t.switchNow(String(p.channel ?? "?"));
+  if (pendingChip.dataset.text !== text) {
+    pendingChip.dataset.text = text;
+    pendingChip.innerHTML = `${icons.refresh}<span>${esc(text)}</span>`;
+  }
+});
+
 // ---------- About ----------
 
 async function openAbout() {
@@ -1129,7 +1145,9 @@ function renderHealth(panel: HTMLElement) {
           ? `<ul class="timeline">${ev
               .map(
                 (e) =>
-                  `<li data-id="${esc(e.id)}"><time>${fmtTime(e.at)}</time><span>${e.id === "network" ? "" : `<b>${esc(nodesById.get(e.id)?.name ?? e.name)}</b> `}${esc(t.eventTypes[e.type] ?? e.type)}</span></li>`,
+                  `<li data-id="${esc(e.id)}"><time>${fmtTime(e.at)}</time><span>${e.id === "network" ? "" : `<b>${esc(nodesById.get(e.id)?.name ?? e.name)}</b> `}${esc(t.eventTypes[e.type] ?? e.type)}${
+                    e.id === "network" && e.detail ? ` <span class="mono small">${esc(e.detail.replace(">", " → "))}</span>` : ""
+                  }</span></li>`,
               )
               .join("")}</ul>`
           : `<div class="muted small" style="margin-bottom:18px">${t.noEvents}</div>`

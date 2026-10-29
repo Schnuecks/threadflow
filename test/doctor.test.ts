@@ -145,3 +145,18 @@ test("history derives events from changes and survives a restart", () => {
   assert.equal(h.since(), 1_000);
   h.close();
 });
+
+test("channel switch: announced change as a note, the switch itself as an event", () => {
+  const network: NetworkInfo = { routers: 2, maxRouters: 32, partitions: [], omrPrefixes: [], borderRouters: [], otherNetworks: [], pending: { channel: 26, at: 2_000 + 4 * 60_000 } };
+  const r = diagnose(input({ network }));
+  const f = r.findings.find((x) => x.code === "pending_change")!;
+  assert.deepEqual(f.params, { channel: 26, minutes: 4 });
+
+  const h = new History(undefined);
+  const net = (channel: number) => ({ omrPrefixes: [], partitions: [], dataset: { channel } });
+  h.record(graph, net(25), 1_000);
+  h.record(graph, net(25), 2_000);
+  h.record(graph, net(26), 3_000);
+  assert.deepEqual(h.events(0).map((e) => `${e.type}:${e.detail}`), ["channel:25>26"]);
+  h.close();
+});

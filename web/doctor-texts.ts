@@ -241,6 +241,13 @@ const de: Record<string, Advice> = {
     steps: () => ["Im Seitenfeld unter „Controller anzeigen“ nicht mehr genutzte Controller entfernen."],
     ok: "Überall Controller-Plätze frei",
   },
+  pending_change: {
+    title: (p) => `Kanalwechsel auf ${p.channel} angekündigt`,
+    why: () =>
+      "Das Netz hat einen Wechsel seiner Einstellungen angekündigt. Alle Router übernehmen ihn gleichzeitig; in den Minuten danach können Geräte kurz fehlen, schlafende Sensoren folgen bei ihrer nächsten Meldung.",
+    steps: () => ["Nichts tun und abwarten. Ausfälle in dieser Zeit sind erwartet.", "Danach in der Diagnose prüfen, ob alle Geräte zurück sind."],
+    ok: "Kein Wechsel angekündigt",
+  },
 };
 
 const en: Record<string, Advice> = {
@@ -412,6 +419,15 @@ const en: Record<string, Advice> = {
     ok: "Controller slots free everywhere",
   },
 };
+
+const PENDING_EN: Advice = {
+  title: (p) => `Switch to channel ${p.channel} announced`,
+  why: () =>
+    "The mesh has announced a change of its settings. All routers apply it at the same moment; devices may be missing for a few minutes afterwards, sleepy sensors follow with their next report.",
+  steps: () => ["Nothing to do but wait; outages in this time are expected.", "Afterwards check in the diagnosis that all devices are back."],
+  ok: "No change announced",
+};
+en.pending_change = PENDING_EN;
 
 const BOOT = {
   de: ["unbekannt", "Einschalten", "Unterspannung", "Software-Watchdog", "Hardware-Watchdog", "Software-Update", "Software-Neustart"],

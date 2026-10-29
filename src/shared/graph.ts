@@ -138,6 +138,8 @@ export interface NetworkInfo {
   /** Other Thread networks whose border routers are visible on the LAN */
   otherNetworks: { name: string; extPanId: string; borderRouters: string[] }[];
   otbr?: { state?: string; rloc16?: string };
+  /** Announced change of the operational dataset, e.g. a channel switch */
+  pending?: { channel?: number; at: number };
 }
 
 /** A setup code as the Matter server decodes it, without contacting the device */
@@ -211,5 +213,7 @@ export interface HealthReport {
   observedSince?: number;
   /** false: history lives in memory only and is lost on restart */
   persistent: boolean;
+  /** Announced channel/dataset change, for the countdown */
+  pending?: NetworkInfo["pending"];
   builtAt: number;
 }
