@@ -1,0 +1,344 @@
+// The doctor: looks at the mesh as a whole and over time and turns what it sees into findings with a
+// cause the user can act on. Pure function; the client holds the texts (explanation and steps) per code.
+
+import type { Finding, Graph, GraphLink, GraphNode, NetworkInfo, Severity } from "../shared/graph.ts";
+
+export interface DoctorInput {
+  graph: Graph;
+  network?: NetworkInfo;
+  /** Events per device in the last 24 hours */
+  restarts: Map<string, number>;
+  offlines: Map<string, number>;
+  parentChanges: Map<string, number>;
+  /** Network-wide events in the last 24 hours */
+  omrChanges: number;
+  partitionChanges: number;
+  /** Whether the border router REST API is reachable */
+  borderRouterApi: boolean;
+  now?: number;
+}
+
+// Thresholds, named so the tests and the texts agree
+export const LIMITS = {
+  restarts: 3,
+  restartsCritical: 10,
+  offlines: 3,
+  parentChanges: 3,
+  weakRssi: -85,
+  /** a good signal with this many lost frames points to interference, not distance */
+  interferenceRssi: -75,
+  interferenceFer: 0.15,
+  routerWarn: 28,
+  routerMax: 32,
+  staleMinutes: 20,
+};
+
+const WEIGHT: Record<Severity, number> = { critical: 18, warning: 6, info: 1 };
+
+const isRouter = (n: GraphNode) => n.role === "router" || n.role === "leader";
+const quality = (l: GraphLink) => {
+  const q = [l.lqIn, l.lqOut].filter((x): x is number => x != null && x > 0);
+  return q.length ? Math.min(...q) : undefined;
+};
+
+/** Thread channel (11–26) → Wi-Fi channels (1–13, 22 MHz wide) that overlap it */
+export function wifiOverlap(threadChannel: number): number[] {
+  const f = 2405 + 5 * (threadChannel - 11);
+  const out: number[] = [];
+  for (let w = 1; w <= 13; w++) if (Math.abs(f - (2412 + 5 * (w - 1))) < 12) out.push(w);
+  return out;
+}
+
+/** Compare version strings numerically part by part (1.10.0 > 1.9.2) */
+export function compareVersions(a: string, b: string): number {
+  const pa = a.split(/[^0-9]+/).filter(Boolean).map(Number);
+  const pb = b.split(/[^0-9]+/).filter(Boolean).map(Number);
+  for (let i = 0; i < Math.max(pa.length, pb.length); i++) {
+    const d = (pa[i] ?? 0) - (pb[i] ?? 0);
+    if (d) return d;
+  }
+  return 0;
+}
+
+/**
+ * Routers whose failure would cut other routers off from every border router. Only router links
+ * count: end devices find a new parent on their own if another router is in range.
+ */
+export function singlePoints(graph: Graph): Map<string, string[]> {
+  const routers = new Map(graph.nodes.filter((n) => isRouter(n) || n.kind === "border_router").map((n) => [n.id, n]));
+  const adj = new Map<string, string[]>();
+  for (const l of graph.links) {
+    if (l.type !== "router" || !routers.has(l.source) || !routers.has(l.target) || !((quality(l) ?? 0) >= 1)) continue;
+    adj.set(l.source, [...(adj.get(l.source) ?? []), l.target]);
+    adj.set(l.target, [...(adj.get(l.target) ?? []), l.source]);
+  }
+  const roots = [...routers.values()].filter((n) => n.kind === "border_router" && n.available).map((n) => n.id);
+  const reach = (without?: string) => {
+    const seen = new Set(roots.filter((r) => r !== without));
+    const queue = [...seen];
+    while (queue.length) for (const m of adj.get(queue.pop()!) ?? []) if (m !== without && !seen.has(m)) (seen.add(m), queue.push(m));
+    return seen;
+  };
+  const base = reach();
+  const out = new Map<string, string[]>();
+  for (const [id, n] of routers) {
+    // border routers are the roots; a single one is its own finding
+    if (!base.has(id) || n.kind === "border_router") continue;
+    const after = reach(id);
+    const lost = [...base].filter((x) => x !== id && !after.has(x));
+    if (lost.length) out.set(id, lost);
+  }
+  return out;
+}
+
+export function diagnose(input: DoctorInput): { score: number; findings: Finding[]; passed: string[] } {
+  const { graph, network } = input;
+  const now = input.now ?? Date.now();
+  const byId = new Map(graph.nodes.map((n) => [n.id, n]));
+  const findings: Finding[] = [];
+  const passed: string[] = [];
+  /** Run a check; it reports its findings, or none and counts as passed */
+  const check = (code: string, fn: () => Finding[] | Finding | undefined) => {
+    const r = fn();
+    const list = Array.isArray(r) ? r : r ? [r] : [];
+    if (list.length) findings.push(...list);
+    else passed.push(code);
+  };
+
+  // --- Network as a whole ---
+  check("partition_split", () =>
+    network && network.partitions.length > 1
+      ? { code: "partition_split", severity: "critical", nodes: [], params: { count: network.partitions.length } }
+      : undefined,
+  );
+
+  check("stale_diagnostics", () => {
+    const at = graph.networks[0]?.collectedAt;
+    const minutes = at ? Math.round((now - at) / 60_000) : undefined;
+    return minutes != null && minutes > LIMITS.staleMinutes
+      ? { code: "stale_diagnostics", severity: "warning", nodes: [], params: { minutes } }
+      : undefined;
+  });
+
+  check("router_limit", () => {
+    const routers = network?.routers ?? graph.nodes.filter(isRouter).length;
+    return routers >= LIMITS.routerWarn
+      ? { code: "router_limit", severity: routers >= LIMITS.routerMax - 1 ? "warning" : "info", nodes: [], params: { routers, max: LIMITS.routerMax } }
+      : undefined;
+  });
+
+  check("omr_multiple", () =>
+    network && network.omrPrefixes.length > 1
+      ? { code: "omr_multiple", severity: "warning", nodes: [], params: { count: network.omrPrefixes.length, prefixes: network.omrPrefixes.map((p) => p.prefix).join(", ") } }
+      : undefined,
+  );
+
+  check("omr_changed", () =>
+    input.omrChanges > 0 ? { code: "omr_changed", severity: "warning", nodes: [], params: { count: input.omrChanges } } : undefined,
+  );
+
+  check("partition_changed", () =>
+    input.partitionChanges > 0
+      ? { code: "partition_changed", severity: "warning", nodes: [], params: { count: input.partitionChanges } }
+      : undefined,
+  );
+
+  check("wifi_overlap", () => {
+    const ch = network?.dataset?.channel;
+    if (ch == null) return undefined;
+    const wifi = wifiOverlap(ch);
+    return wifi.length ? { code: "wifi_overlap", severity: "info", nodes: [], params: { channel: ch, wifi: wifi.join(", ") } } : undefined;
+  });
+
+  check("border_router_partition", () => {
+    const main = network?.partitions[0]?.id;
+    const odd = (network?.borderRouters ?? []).filter((b) => b.partitionId && main && b.partitionId !== main);
+    return odd.length
+      ? { code: "border_router_partition", severity: "info", nodes: [], params: { names: odd.map((b) => b.name).join(", ") } }
+      : undefined;
+  });
+
+  check("border_router_api", () =>
+    input.borderRouterApi ? undefined : { code: "border_router_api", severity: "info", nodes: [] },
+  );
+
+  check("single_border_router", () => {
+    const brs = graph.nodes.filter((n) => n.kind === "border_router" && n.available);
+    return brs.length === 1
+      ? { code: "single_border_router", severity: "warning", nodes: [brs[0].id], params: { name: brs[0].name } }
+      : undefined;
+  });
+
+  // --- Single points of failure ---
+  check("single_point", () =>
+    [...singlePoints(graph)].map(([id, lost]) => ({
+      code: "single_point",
+      severity: "warning" as const,
+      nodes: [id, ...lost],
+      params: { name: byId.get(id)?.name ?? id, count: lost.length, names: lost.map((x) => byId.get(x)?.name ?? x).join(", ") },
+    })),
+  );
+
+  // --- Devices ---
+  check("offline", () =>
+    graph.nodes
+      .filter((n) => !n.available)
+      .map((n) => ({
+        code: "offline",
+        severity: (isRouter(n) ? "critical" : "warning") as Severity,
+        nodes: [n.id],
+        params: { name: n.name },
+      })),
+  );
+
+  check("restarts", () =>
+    [...input.restarts]
+      .filter(([id, count]) => count >= LIMITS.restarts && byId.has(id))
+      .map(([id, count]) => {
+        const n = byId.get(id)!;
+        return {
+          code: "restarts",
+          severity: (count >= LIMITS.restartsCritical ? "critical" : "warning") as Severity,
+          nodes: [id],
+          params: { name: n.name, count, bootReason: n.device?.bootReason ?? 0 },
+        };
+      }),
+  );
+
+  check("flapping", () =>
+    [...input.offlines]
+      .filter(([id, count]) => count >= LIMITS.offlines && byId.has(id))
+      .map(([id, count]) => ({ code: "flapping", severity: "warning" as const, nodes: [id], params: { name: byId.get(id)!.name, count } })),
+  );
+
+  check("parent_changes", () =>
+    [...input.parentChanges]
+      .filter(([id, count]) => count >= LIMITS.parentChanges && byId.has(id))
+      .map(([id, count]) => ({ code: "parent_changes", severity: "warning" as const, nodes: [id], params: { name: byId.get(id)!.name, count } })),
+  );
+
+  check("network_faults", () =>
+    graph.nodes
+      .filter((n) => n.device?.networkFaults?.length)
+      .map((n) => ({ code: "network_faults", severity: "warning" as const, nodes: [n.id], params: { name: n.name, faults: n.device!.networkFaults!.join(",") } })),
+  );
+
+  // --- Links ---
+  check("interference", () => {
+    const bad = graph.links.filter(
+      (l) => l.rssi != null && l.rssi >= LIMITS.interferenceRssi && (l.frameErrorRate ?? 0) >= LIMITS.interferenceFer,
+    );
+    if (!bad.length) return undefined;
+    bad.sort((a, b) => (b.frameErrorRate ?? 0) - (a.frameErrorRate ?? 0));
+    const worst = bad[0];
+    return {
+      code: "interference",
+      severity: "warning",
+      nodes: [...new Set(bad.flatMap((l) => [l.source, l.target]))],
+      links: bad.map((l) => [l.source, l.target] as [string, string]),
+      params: {
+        count: bad.length,
+        worst: `${byId.get(worst.source)?.name ?? worst.source} ↔ ${byId.get(worst.target)?.name ?? worst.target}`,
+        fer: Math.round((worst.frameErrorRate ?? 0) * 100),
+        rssi: worst.rssi!,
+      },
+    };
+  });
+
+  check("weak_parent", () =>
+    graph.links
+      .filter((l) => l.type === "child" && ((l.rssi != null && l.rssi <= LIMITS.weakRssi) || (l.lqIn != null && l.lqIn <= 1)))
+      .map((l) => ({
+        code: "weak_parent",
+        severity: "warning" as const,
+        nodes: [l.target, l.source],
+        links: [[l.source, l.target] as [string, string]],
+        params: { name: byId.get(l.target)?.name ?? l.target, parent: byId.get(l.source)?.name ?? l.source, rssi: l.rssi ?? "–" },
+      })),
+  );
+
+  check("lonely_router", () =>
+    graph.nodes
+      .filter((n) => isRouter(n) && n.kind !== "border_router" && n.available)
+      .map((n) => {
+        const good = graph.links.filter(
+          (l) => l.type === "router" && (l.source === n.id || l.target === n.id) && (quality(l) ?? 0) >= 2,
+        ).length;
+        return { n, good };
+      })
+      .filter((x) => x.good < 2)
+      .map(({ n, good }) => ({ code: "lonely_router", severity: "warning" as const, nodes: [n.id], params: { name: n.name, count: good } })),
+  );
+
+  check("asymmetric", () => {
+    const odd = graph.links.filter((l) => l.type === "router" && l.lqIn != null && l.lqOut != null && Math.abs(l.lqIn - l.lqOut) >= 2);
+    return odd.length
+      ? {
+          code: "asymmetric",
+          severity: "info",
+          nodes: [...new Set(odd.flatMap((l) => [l.source, l.target]))],
+          links: odd.map((l) => [l.source, l.target] as [string, string]),
+          params: { count: odd.length },
+        }
+      : undefined;
+  });
+
+  // --- Housekeeping ---
+  check("no_label", () => {
+    const unnamed = graph.nodes.filter((n) => n.matterNodeId != null && n.device && !n.device.label?.trim());
+    return unnamed.length
+      ? { code: "no_label", severity: "info", nodes: unnamed.map((n) => n.id), params: { count: unnamed.length, names: unnamed.map((n) => n.name).join(", ") } }
+      : undefined;
+  });
+
+  check("duplicate_label", () => {
+    const byLabel = new Map<string, GraphNode[]>();
+    for (const n of graph.nodes) {
+      const label = n.device?.label?.trim();
+      if (label) byLabel.set(label, [...(byLabel.get(label) ?? []), n]);
+    }
+    return [...byLabel]
+      .filter(([, list]) => list.length > 1)
+      .map(([label, list]) => ({ code: "duplicate_label", severity: "info" as const, nodes: list.map((n) => n.id), params: { label, count: list.length } }));
+  });
+
+  check("firmware_mismatch", () => {
+    const byModel = new Map<string, GraphNode[]>();
+    for (const n of graph.nodes) {
+      const v = n.device?.softwareVersion;
+      if (!v || !n.model) continue;
+      const key = `${n.vendor ?? ""}|${n.model}`;
+      byModel.set(key, [...(byModel.get(key) ?? []), n]);
+    }
+    const out: Finding[] = [];
+    for (const [, list] of byModel) {
+      const versions = [...new Set(list.map((n) => n.device!.softwareVersion!))].sort(compareVersions);
+      if (versions.length < 2) continue;
+      const newest = versions.at(-1)!;
+      const behind = list.filter((n) => n.device!.softwareVersion !== newest);
+      out.push({
+        code: "firmware_mismatch",
+        severity: "info",
+        nodes: behind.map((n) => n.id),
+        params: { model: list[0].model!, newest, names: behind.map((n) => `${n.name} (${n.device!.softwareVersion})`).join(", ") },
+      });
+    }
+    return out;
+  });
+
+  check("fabrics_full", () =>
+    graph.nodes
+      .filter((n) => n.device?.fabrics != null && n.device.supportedFabrics != null && n.device.fabrics >= n.device.supportedFabrics - 1)
+      .map((n) => ({
+        code: "fabrics_full",
+        severity: (n.device!.fabrics! >= n.device!.supportedFabrics! ? "warning" : "info") as Severity,
+        nodes: [n.id],
+        params: { name: n.name, used: n.device!.fabrics!, max: n.device!.supportedFabrics! },
+      })),
+  );
+
+  const order: Record<Severity, number> = { critical: 0, warning: 1, info: 2 };
+  findings.sort((a, b) => order[a.severity] - order[b.severity]);
+  const score = Math.max(0, Math.round(100 - findings.reduce((s, f) => s + WEIGHT[f.severity], 0)));
+  return { score, findings, passed };
+}

@@ -16,8 +16,12 @@ WORKDIR /app
 COPY package.json ./
 COPY src src
 COPY --from=build /src/dist/web dist/web
+# History of the mesh (SQLite); without a volume it is lost when the container is replaced
+RUN mkdir -p /data && chown node:node /data
+VOLUME /data
 ENV NODE_ENV=production \
-    PORT=8080
+    PORT=8080 \
+    DATA_DIR=/data
 USER node
 EXPOSE 8080
 HEALTHCHECK --interval=30s --timeout=5s --start-period=10s --start-interval=1s \

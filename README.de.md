@@ -6,6 +6,7 @@
 
 ## Was du siehst
 
+- **Diagnose, die erklärt:** ThreadFlow prüft das Netz als Ganzes und über die Zeit – Geräte, die ständig neu starten, Funkstörungen (guter Pegel, viele verlorene Pakete), Router als Nadelöhr, nur ein Border Router, Netzspaltung, wechselnde OMR-Präfixe, Überlappung mit WLAN-Kanälen, schwache Elternrouter, doppelte Namen, veraltete Firmware, volle Controller-Plätze und mehr. Jeder Befund sagt, was er bedeutet und was zu tun ist, und die betroffenen Geräte pulsieren im Netz. Ein Gesundheitswert fasst alles zusammen.
 - **Zum Staunen gebaut:** leuchtende Geräte und Verbindungen, ein Sternenfeld, holografische Ringe für die Ebenen und ein Knopf *Auseinander* (oder `E`), der das Netz auseinandersprengt, damit jede einzelne Verbindung sichtbar wird. Die Effekte lassen sich für langsame Geräte abschalten; gezogene Geräte bleiben, wo du sie loslässt
 - **Das Netz in Ebenen:** Border Router oben, das Router-Rückgrat in der Mitte, Endgeräte und schlafende Sensoren unten
 - **Linkqualität auf einen Blick:** grüne, gelbe und rote Verbindungen aus den Thread-Routingtabellen, dazu Signalstärke (dBm) und Fehlerrate, die die Matter-Geräte melden
@@ -28,7 +29,7 @@
 ## Schnellstart
 
 ```sh
-docker run -d --name threadflow --network host ghcr.io/schnuecks/threadflow:latest
+docker run -d --name threadflow --network host -v threadflow-data:/data ghcr.io/schnuecks/threadflow:latest
 ```
 
 Dann `http://<host>:8080` öffnen. ThreadFlow sucht den Matter-Server unter den üblichen Adressen und den Border Router über den Matter-Server. Klappt das nicht, gibst du die Adressen selbst an:
@@ -39,6 +40,7 @@ Dann `http://<host>:8080` öffnen. ThreadFlow sucht den Matter-Server unter den 
 | `OTBR_URL` | automatisch | REST-API des OpenThread Border Routers, z. B. `http://192.168.1.10:8081` |
 | `DIAG_REFRESH_SECONDS` | `300` | Wie oft die Thread-Diagnose über Funk abgefragt wird |
 | `PORT` | `8080` | Port der Weboberfläche |
+| `DATA_DIR` | `/data` | Wo der Verlauf für die Diagnose liegt (SQLite); hier ein Volume einhängen |
 | `READ_ONLY` | `false` | `true` schaltet alle Geräte-Aktionen ab |
 
 Ein Compose-Beispiel steht in [compose.example.yml](compose.example.yml).

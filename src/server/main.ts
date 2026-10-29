@@ -4,6 +4,7 @@ import http from "node:http";
 import fs from "node:fs";
 import path from "node:path";
 import { Collector } from "./collector.ts";
+import { History } from "./history.ts";
 import { ActionError, Actions, type ActionRequest } from "./actions.ts";
 import { buildNetwork, decodeDataset } from "./network.ts";
 import { otbrActiveDataset } from "./otbr.ts";
@@ -20,6 +21,7 @@ const collector = new Collector({
   diagRefresh: Number(env.DIAG_REFRESH_SECONDS ?? 300) * 1000,
   poll: 60_000,
   actions: env.READ_ONLY !== "true",
+  history: new History(env.DATA_DIR ?? "/data"),
   log,
 });
 const actions = new Actions(collector, log);
@@ -113,6 +115,7 @@ async function postAction(req: http.IncomingMessage, res: http.ServerResponse) {
 }
 
 async function getNetwork(res: http.ServerResponse) {
+  if (collector.network?.dataset) return json(res, 200, collector.network);
   const sources = collector.networkSources;
   let dataset;
   const otbr = collector.borderRouterUrl;
@@ -165,6 +168,8 @@ const server = http.createServer((req, res) => {
       return json(res, 200, collector.status);
     case "/api/actions":
       return json(res, 200, actions.log);
+    case "/api/health":
+      return json(res, 200, collector.health ?? null);
     case "/api/network":
       return void getNetwork(res);
     case "/api/events": {
@@ -173,6 +178,7 @@ const server = http.createServer((req, res) => {
       send("status", collector.status);
       send("graph", collector.graph);
       send("actions", actions.log);
+      if (collector.health) send("health", collector.health);
       const off = collector.subscribe(send);
       const ping = setInterval(() => res.write(": ping\n\n"), 25_000);
       req.on("close", () => (off(), clearInterval(ping)));

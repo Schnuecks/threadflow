@@ -6,6 +6,7 @@
 
 ## What you see
 
+- **Diagnosis that explains:** ThreadFlow checks the mesh as a whole and over time – restarting devices, interference (good signal, many lost packets), bottleneck routers, a single border router, splits, changing OMR prefixes, Wi-Fi channel overlap, weak parents, duplicate names, outdated firmware, full controller slots and more. Every finding says what it means and what to do, and the affected devices pulse in the mesh. A health score sums it up.
 - **Built to impress:** glowing devices and links, a starfield, holographic rings for the layers, and an *Explode* button (or `E`) that blasts the mesh apart so every single link can be seen. Effects can be switched off for slower devices; dragged devices stay where you drop them
 - **The mesh in layers:** border routers on top, the router backbone in the middle, end devices and sleepy sensors below
 - **Link quality at a glance:** green, amber and red links from the Thread route tables, with the signal strength (dBm) and frame error rate the Matter devices report
@@ -28,7 +29,7 @@
 ## Quick start
 
 ```sh
-docker run -d --name threadflow --network host ghcr.io/schnuecks/threadflow:latest
+docker run -d --name threadflow --network host -v threadflow-data:/data ghcr.io/schnuecks/threadflow:latest
 ```
 
 Open `http://<host>:8080`. ThreadFlow looks for the Matter server on its usual addresses and for the border router via the Matter server. If it does not find them, set the addresses yourself:
@@ -39,6 +40,7 @@ Open `http://<host>:8080`. ThreadFlow looks for the Matter server on its usual a
 | `OTBR_URL` | found automatically | REST API of the OpenThread border router, e.g. `http://192.168.1.10:8081` |
 | `DIAG_REFRESH_SECONDS` | `300` | How often to query the Thread diagnostics over the radio |
 | `PORT` | `8080` | Port of the web interface |
+| `DATA_DIR` | `/data` | Where the history for the diagnosis is kept (SQLite); mount a volume here |
 | `READ_ONLY` | `false` | `true` turns off all device actions |
 
 A Compose example is in [compose.example.yml](compose.example.yml).

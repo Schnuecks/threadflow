@@ -1,0 +1,144 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { compareVersions, diagnose, singlePoints, wifiOverlap, type DoctorInput } from "../src/server/doctor.ts";
+import { History } from "../src/server/history.ts";
+import type { Graph, GraphNode, NetworkInfo } from "../src/shared/graph.ts";
+
+const node = (id: string, extra: Partial<GraphNode> = {}): GraphNode => ({ id, name: id, kind: "thread", role: "router", available: true, ...extra });
+
+// BR ── A ── B ── C   (B is the only way for C; A and D both lead to the border router, but
+//  └──── D ─┘           B hangs on A alone)
+const graph: Graph = {
+  networks: [{ name: "Home", extPanId: "AA", collectedAt: 1_000 }],
+  nodes: [
+    node("BR", { kind: "border_router" }),
+    node("A"),
+    node("B"),
+    node("C"),
+    node("D"),
+    node("lamp1", { kind: "matter", matterNodeId: 1, model: "Bulb", vendor: "X", device: { label: "", softwareVersion: "1.2.0", fabrics: 5, supportedFabrics: 5 } }),
+    node("lamp2", { kind: "matter", matterNodeId: 2, model: "Bulb", vendor: "X", device: { label: "Kitchen", softwareVersion: "1.10.0" } }),
+    node("sensor", { kind: "matter", role: "sleepy_end_device", matterNodeId: 3, device: { label: "Kitchen" } }),
+  ],
+  links: [
+    { source: "BR", target: "A", type: "router", lqIn: 3, lqOut: 3 },
+    { source: "A", target: "B", type: "router", lqIn: 3, lqOut: 1 },
+    { source: "B", target: "C", type: "router", lqIn: 2, lqOut: 2, rssi: -60, frameErrorRate: 0.3 },
+    { source: "BR", target: "D", type: "router", lqIn: 3, lqOut: 3 },
+    { source: "A", target: "D", type: "router", lqIn: 3, lqOut: 3 },
+    { source: "D", target: "sensor", type: "child", rssi: -91 },
+  ],
+  builtAt: 0,
+};
+
+const input = (over: Partial<DoctorInput> = {}): DoctorInput => ({
+  graph,
+  restarts: new Map(),
+  offlines: new Map(),
+  parentChanges: new Map(),
+  omrChanges: 0,
+  partitionChanges: 0,
+  borderRouterApi: true,
+  now: 2_000,
+  ...over,
+});
+const codes = (r: ReturnType<typeof diagnose>) => r.findings.map((f) => f.code);
+
+test("Wi-Fi channels overlapping a Thread channel", () => {
+  assert.deepEqual(wifiOverlap(25), [12, 13]);
+  assert.deepEqual(wifiOverlap(15), [2, 3, 4, 5]);
+  assert.deepEqual(wifiOverlap(26), [13]);
+});
+
+test("versions compare numerically", () => {
+  assert.ok(compareVersions("1.10.0", "1.9.2") > 0);
+  assert.equal(compareVersions("0.0.7.0", "0.0.7"), 0);
+  assert.ok(compareVersions("1.2.0", "1.2.1") < 0);
+});
+
+test("single point of failure: only routers whose loss cuts other routers off", () => {
+  const sp = singlePoints(graph);
+  assert.deepEqual([...sp.keys()], ["A", "B"]);
+  assert.deepEqual(sp.get("A"), ["B", "C"]);
+  assert.deepEqual(sp.get("B"), ["C"]);
+});
+
+test("findings for a mesh with problems", () => {
+  const r = diagnose(input({ restarts: new Map([["lamp1", 12]]), offlines: new Map([["sensor", 4]]) }));
+  const c = codes(r);
+  for (const code of ["single_point", "single_border_router", "interference", "weak_parent", "restarts", "flapping", "asymmetric", "no_label", "duplicate_label", "firmware_mismatch", "fabrics_full"])
+    assert.ok(c.includes(code), `missing ${code}`);
+  assert.equal(r.findings.find((f) => f.code === "restarts")!.severity, "critical");
+  // the older firmware is the one behind
+  assert.deepEqual(r.findings.find((f) => f.code === "firmware_mismatch")!.nodes, ["lamp1"]);
+  assert.ok(r.passed.includes("partition_split"));
+  assert.ok(r.passed.includes("offline"));
+  assert.ok(r.score < 100 && r.score >= 0);
+  // most severe first
+  assert.equal(r.findings[0].severity, "critical");
+});
+
+test("network checks: split, prefixes, channel, stale diagnostics", () => {
+  const network: NetworkInfo = {
+    dataset: { channel: 25 },
+    routers: 30,
+    maxRouters: 32,
+    partitions: [
+      { id: "1", routers: 20, borderRouters: [] },
+      { id: "2", routers: 10, borderRouters: [] },
+    ],
+    omrPrefixes: [
+      { prefix: "fd00:1::/64", devices: 5 },
+      { prefix: "fd00:2::/64", devices: 3 },
+    ],
+    borderRouters: [],
+    otherNetworks: [],
+  };
+  const r = diagnose(input({ network, now: 1_000 + 30 * 60_000, omrChanges: 2 }));
+  const c = codes(r);
+  for (const code of ["partition_split", "omr_multiple", "omr_changed", "wifi_overlap", "router_limit", "stale_diagnostics"])
+    assert.ok(c.includes(code), `missing ${code}`);
+  assert.equal(r.findings[0].code, "partition_split");
+});
+
+test("a healthy mesh scores 100", () => {
+  const healthy: Graph = {
+    networks: [{ name: "Home", extPanId: "AA", collectedAt: 1_000 }],
+    nodes: [node("BR", { kind: "border_router" }), node("BR2", { kind: "border_router" }), node("A"), node("B")],
+    links: [
+      { source: "BR", target: "A", type: "router", lqIn: 3, lqOut: 3 },
+      { source: "BR", target: "B", type: "router", lqIn: 3, lqOut: 3 },
+      { source: "A", target: "B", type: "router", lqIn: 3, lqOut: 3 },
+      { source: "BR2", target: "A", type: "router", lqIn: 3, lqOut: 3 },
+      { source: "BR2", target: "B", type: "router", lqIn: 3, lqOut: 3 },
+    ],
+    builtAt: 0,
+  };
+  const r = diagnose(input({ graph: healthy }));
+  assert.deepEqual(r.findings, []);
+  assert.equal(r.score, 100);
+});
+
+test("history derives events from changes and survives a restart", () => {
+  const h = new History(undefined);
+  const g = (over: Partial<GraphNode>[] = [], links = graph.links): Graph => ({
+    ...graph,
+    nodes: graph.nodes.map((n) => ({ ...n, ...(over.find((o) => o.id === n.id) ?? {}) })),
+    links,
+  });
+  h.record(g([{ id: "lamp1", device: { rebootCount: 5 } }]), undefined, 1_000, true);
+  assert.deepEqual(h.events(0), []);
+  h.record(
+    g([{ id: "lamp1", device: { rebootCount: 7 } }, { id: "sensor", available: false }], [
+      ...graph.links.filter((l) => l.target !== "sensor"),
+      { source: "A", target: "sensor", type: "child" },
+    ]),
+    undefined,
+    2_000,
+  );
+  const ev = h.events(0).map((e) => `${e.id}:${e.type}${e.detail ? ":" + e.detail : ""}`).sort();
+  assert.deepEqual(ev, ["lamp1:restart:2", "sensor:offline", "sensor:parent:D>A"]);
+  assert.equal(h.counts("restart", 0).get("lamp1"), 1);
+  assert.equal(h.since(), 1_000);
+  h.close();
+});

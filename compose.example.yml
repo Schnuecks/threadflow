@@ -10,3 +10,6 @@ services:
       # MATTER_SERVER_URL: ws://192.168.1.10:5580/ws
       # OTBR_URL: http://192.168.1.10:8081
       PORT: 8080
+    volumes:
+      # History for the diagnosis (restarts, outages, prefix changes over time)
+      - ./threadflow-data:/data
