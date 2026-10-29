@@ -264,3 +264,12 @@ test("a router that only shows up in route tables is not called lonely", () => {
   const g2: Graph = { ...graph, nodes: [...graph.nodes, node("E")] };
   assert.ok(diagnose(input({ graph: g2 })).findings.some((f) => f.code === "lonely_router" && f.nodes.includes("E")));
 });
+
+test("acknowledging the findings is remembered and can be undone", () => {
+  const h = new History(undefined);
+  assert.equal(h.acknowledgedAt(), undefined);
+  h.acknowledge(5_000);
+  assert.equal(h.acknowledgedAt(), 5_000);
+  h.acknowledge(undefined);
+  assert.equal(h.acknowledgedAt(), undefined);
+});

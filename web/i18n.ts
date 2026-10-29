@@ -170,6 +170,11 @@ const en = {
   noEvents: "Nothing happened.",
   passedTitle: "Passed checks",
   observedSince: (d: string) => `watching since ${d}`,
+  acknowledge: "Acknowledge",
+  acknowledgeHint: "Counts restarts, outages and changes of the last 24 h.",
+  acknowledgedSince: (d: string) => `Counting from ${d} (acknowledged)`,
+  unacknowledge: "Undo",
+  acknowledgeConfirm: "Start fresh? Restarts, outages and changes until now no longer count. Current problems such as interference stay. A marker lets you compare before and after.",
   notPersistent: "History is kept in memory only and lost on restart. Give ThreadFlow a volume for /data to keep it.",
   severity: { critical: "Critical", warning: "Warning", info: "Note" },
   eventTypes: {
@@ -392,6 +397,11 @@ const de: typeof en = {
   noEvents: "Nichts passiert.",
   passedTitle: "Bestandene Prüfungen",
   observedSince: (d: string) => `beobachtet seit ${d}`,
+  acknowledge: "Bestätigen",
+  acknowledgeHint: "Zählt Neustarts, Ausfälle und Wechsel der letzten 24 h.",
+  acknowledgedSince: (d: string) => `Zählt ab ${d} (bestätigt)`,
+  unacknowledge: "Aufheben",
+  acknowledgeConfirm: "Neu anfangen? Neustarts, Ausfälle und Wechsel bis jetzt zählen nicht mehr. Aktuelle Probleme wie Funkstörungen bleiben. Ein Marker erlaubt später den Vorher-nachher-Vergleich.",
   notPersistent: "Der Verlauf liegt nur im Speicher und geht beim Neustart verloren. Ein Volume für /data behält ihn.",
   severity: { critical: "Kritisch", warning: "Warnung", info: "Hinweis" },
   eventTypes: {

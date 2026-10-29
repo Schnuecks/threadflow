@@ -1292,7 +1292,8 @@ function findingCard(f: Finding, i: number) {
 function renderHealth(panel: HTMLElement) {
   panel.hidden = false;
   const h = health;
-  const head = `<header><div><h2>${t.diagnosis}</h2><div class="sub">${h?.observedSince ? esc(t.observedSince(new Date(h.observedSince).toLocaleString(lang, { dateStyle: "medium", timeStyle: "short" }))) : ""}</div></div>
+  const when = (at: number) => new Date(at).toLocaleString(lang, { dateStyle: "medium", timeStyle: "short" });
+  const head = `<header><div><h2>${t.diagnosis}</h2><div class="sub">${h?.observedSince ? esc(t.observedSince(when(h.observedSince))) : ""}</div></div>
     <button class="close" title="${t.close}" aria-label="${t.close}">${icons.close}</button></header>`;
   if (!h) {
     panel.innerHTML = head + `<div class="spinner"></div>`;
@@ -1304,6 +1305,10 @@ function renderHealth(panel: HTMLElement) {
         <div><b style="color:${scoreColor(h.score)}">${h.score}</b><span>${esc(scoreWord(h.score))}</span></div>
       </div>
       ${h.persistent ? "" : `<div class="note warn small">${t.notPersistent}</div>`}
+      <div class="ack">
+        ${h.acknowledgedAt ? `<span class="muted small">${esc(t.acknowledgedSince(when(h.acknowledgedAt)))}</span><button class="btn small" id="unack">${t.unacknowledge}</button>` : `<span class="muted small">${t.acknowledgeHint}</span>`}
+        <button class="btn small primary" id="ack">${icons.flag}${t.acknowledge}</button>
+      </div>
       <h3>${t.findings_} (${h.findings.length})</h3>
       ${h.findings.length ? h.findings.map(findingCard).join("") : `<div class="note ok">${t.allGood}</div>`}
       ${changesSection()}
@@ -1333,6 +1338,14 @@ function renderHealth(panel: HTMLElement) {
       if (nodesById.has(id)) select(id, true);
     }),
   );
+  const ack = (method: "POST" | "DELETE") => () =>
+    void fetch("api/health/acknowledge", { method, headers: { "Content-Type": "application/json" }, body: "{}" });
+  panel.querySelector("#ack")?.addEventListener("click", (e) => {
+    if (!confirm(t.acknowledgeConfirm)) return;
+    (e.currentTarget as HTMLButtonElement).disabled = true;
+    ack("POST")();
+  });
+  panel.querySelector("#unack")?.addEventListener("click", ack("DELETE"));
   panel.querySelectorAll<HTMLButtonElement>("button[data-revive]").forEach((b) =>
     b.addEventListener("click", () => {
       b.disabled = true;
