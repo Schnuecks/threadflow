@@ -166,3 +166,18 @@ test("router count for the quick retry ignores children", async () => {
   assert.equal(routerCount(diagnostics), 2);
   assert.equal(routerCount([]), 0);
 });
+
+test("the own border router attached as a child hangs off its parent", () => {
+  const g = buildGraph({
+    diagnostics,
+    borderRouters: [{ extAddressHex: "BBBBBBBBBBBBBB01", hostname: "ot1ab188ed8a1a4c32.local", vendorName: "OpenThread", modelName: "BorderRouter" }],
+    nodes: [],
+    addresses: new Map(),
+    knownRouters: [{ extAddress: "bbbbbbbbbbbbbb01", rloc16: 0x0805 }],
+  });
+  const otbr = g.nodes.find((n) => n.id === "BBBBBBBBBBBBBB01")!;
+  assert.equal(otbr.name, "OpenThread BR");
+  assert.equal(otbr.kind, "border_router");
+  assert.equal(otbr.role, "reed");
+  assert.ok(g.links.some((l) => l.source === EXT_LAMP && l.target === otbr.id && l.type === "child"));
+});

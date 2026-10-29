@@ -311,6 +311,33 @@ export function buildGraph(input: TopologyInput): Graph {
     }
   }
 
+  // 1b. Known devices attached as a child (the own border router after a restart, when the mesh
+  //     already has enough routers): hang them off their parent router
+  for (const k of input.knownRouters ?? []) {
+    if (!(k.rloc16 & CHILD_MASK)) continue;
+    const ext = hex(k.extAddress);
+    if (nodes.has(ext)) continue;
+    const parent = idByRloc.get(k.rloc16 & ~CHILD_MASK);
+    const br = brByExt.get(ext);
+    nodes.set(ext, {
+      id: ext,
+      name: br ? borderRouterName(br) : `Device 0x${k.rloc16.toString(16).padStart(4, "0")}`,
+      kind: br ? "border_router" : "thread",
+      role: "reed",
+      available: true,
+      extAddress: ext,
+      rloc16: k.rloc16,
+      vendor: br?.vendorName,
+      model: br?.modelName,
+    });
+    idByRloc.set(k.rloc16, ext);
+    if (parent) {
+      links.set(linkKey(parent, ext), { source: parent, target: ext, type: "child" });
+      const p = nodes.get(parent)!;
+      if (p.hiddenChildren) p.hiddenChildren--;
+    }
+  }
+
   // 2. Matter devices that are not routers in the diagnostics: end devices, or routers missing from
   //    an outdated diagnostics snapshot
   for (const n of threadNodes) {
