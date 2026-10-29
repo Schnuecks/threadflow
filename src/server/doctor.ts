@@ -31,12 +31,48 @@ export const LIMITS = {
   /** a good signal with this many lost frames points to interference, not distance */
   interferenceRssi: -75,
   interferenceFer: 0.15,
+  /** a device with at least this many disturbed links, most of its links, while its neighbours are fine among themselves */
+  deviceErrorLinks: 3,
+  deviceErrorShare: 0.5,
+  /** what counts as "fine among themselves": average frame errors of the neighbours' other links */
+  deviceErrorClean: 0.08,
   routerWarn: 28,
   routerMax: 32,
   staleMinutes: 20,
   /** failed reads in a row before a device counts as hanging */
   unresponsive: 2,
 };
+
+const disturbed = (l: GraphLink) => l.rssi != null && l.rssi >= LIMITS.interferenceRssi && (l.frameErrorRate ?? 0) >= LIMITS.interferenceFer;
+
+/**
+ * Devices at which frame errors pile up: most of their links lose many frames despite a good signal,
+ * while the same neighbours talk to each other almost without errors. Interference in a room hits
+ * every link there; errors that follow one device point to the device itself (busy or weak radio).
+ */
+export function errorProneDevices(graph: Graph): { id: string; bad: GraphLink[]; measured: number; fer: number; clean: number }[] {
+  const measured = graph.links.filter((l) => l.type !== "child" && l.frameErrorRate != null && l.rssi != null && l.rssi >= LIMITS.interferenceRssi);
+  const linksOf = (id: string) => measured.filter((l) => l.source === id || l.target === id);
+  const candidates = graph.nodes
+    .map((n) => ({ id: n.id, all: linksOf(n.id) }))
+    .map((c) => ({ ...c, bad: c.all.filter(disturbed) }))
+    .filter((c) => c.bad.length >= LIMITS.deviceErrorLinks && c.bad.length / c.all.length >= LIMITS.deviceErrorShare);
+  const suspects = new Set(candidates.map((c) => c.id));
+  const out = [];
+  for (const c of candidates) {
+    const neighbours = new Set(c.bad.map((l) => (l.source === c.id ? l.target : l.source)));
+    // links among those neighbours that do not touch any suspect
+    const others = measured.filter(
+      (l) => neighbours.has(l.source) && neighbours.has(l.target) && !suspects.has(l.source) && !suspects.has(l.target),
+    );
+    if (others.length < 2) continue;
+    const clean = others.reduce((a, l) => a + l.frameErrorRate!, 0) / others.length;
+    if (clean >= LIMITS.deviceErrorClean) continue;
+    const fer = c.bad.reduce((a, l) => a + l.frameErrorRate!, 0) / c.bad.length;
+    out.push({ id: c.id, bad: c.bad, measured: c.all.length, fer, clean });
+  }
+  return out.sort((a, b) => b.bad.length - a.bad.length);
+}
 
 const WEIGHT: Record<Severity, number> = { critical: 18, warning: 6, info: 1 };
 
@@ -285,10 +321,27 @@ export function diagnose(input: DoctorInput): { score: number; findings: Finding
   );
 
   // --- Links ---
+  // Errors that follow a device are reported there; interference covers the rest
+  const prone = errorProneDevices(graph);
+  const explained = new Set(prone.map((p) => p.id));
+  check("device_errors", () =>
+    prone.map((p) => ({
+      code: "device_errors",
+      severity: "warning" as const,
+      nodes: [p.id],
+      links: p.bad.map((l) => [l.source, l.target] as [string, string]),
+      params: {
+        name: byId.get(p.id)?.name ?? p.id,
+        count: p.bad.length,
+        total: p.measured,
+        fer: Math.round(p.fer * 100),
+        clean: Math.round(p.clean * 100),
+      },
+    })),
+  );
+
   check("interference", () => {
-    const bad = graph.links.filter(
-      (l) => l.rssi != null && l.rssi >= LIMITS.interferenceRssi && (l.frameErrorRate ?? 0) >= LIMITS.interferenceFer,
-    );
+    const bad = graph.links.filter((l) => disturbed(l) && !explained.has(l.source) && !explained.has(l.target));
     if (!bad.length) return undefined;
     bad.sort((a, b) => (b.frameErrorRate ?? 0) - (a.frameErrorRate ?? 0));
     const worst = bad[0];
