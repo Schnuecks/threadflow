@@ -44,7 +44,30 @@ Open `http://<host>:8080`. ThreadFlow looks for the Matter server on its usual a
 | `PORT` | `8080` | Port of the web interface |
 | `DATA_DIR` | `/data` | Where the history for the diagnosis is kept (SQLite); mount a volume here |
 | `READ_ONLY` | `false` | `true` turns off all device actions |
+| `THREADFLOW_LANG` | `en` | Language of Home Assistant entity names and notifications (`de`, `en`) |
+| `PUBLIC_URL` | – | Address of ThreadFlow, linked from the Home Assistant device page |
 | `AUTO_REVIVE` | `false` | `true` re-interviews devices whose Matter connection hangs (radio alive, Matter silent), at most once an hour each |
+
+### Home Assistant
+
+With `MQTT_URL` ThreadFlow appears in Home Assistant through MQTT discovery as the device *ThreadFlow*: health score (findings as attributes), mesh frame error rate, routers, devices, unreachable devices, warnings, channel, and a problem sensor for automations.
+
+| Variable | Meaning |
+| --- | --- |
+| `MQTT_URL` | e.g. `mqtt://192.168.1.10:1883` or `mqtts://…:8883` |
+| `MQTT_USER`, `MQTT_PASSWORD` / `MQTT_PASSWORD_FILE` | broker credentials |
+| `MQTT_DISCOVERY_PREFIX` | default `homeassistant` |
+
+### Notifications
+
+New warnings and critical findings are sent once they have lasted two minutes, and a short "resolved" message once they have been gone for five. Whatever exists when ThreadFlow starts is taken as known.
+
+| Variable | Meaning |
+| --- | --- |
+| `PUSHOVER_TOKEN`, `PUSHOVER_USER` (or `_FILE`) | Pushover |
+| `NTFY_URL`, `NTFY_TOKEN` (or `_FILE`) | ntfy topic, e.g. `https://ntfy.sh/my-thread` |
+| `WEBHOOK_URL` | POSTs `{source, title, message, severity}` as JSON |
+| `NOTIFY_LEVEL` | `warning` (default) or `critical` |
 
 A Compose example is in [compose.example.yml](compose.example.yml).
 
