@@ -229,3 +229,26 @@ test("matter_stuck: radio alive but Matter gone, or listed available but not ans
   // the one with a live radio is not reported as plainly offline as well
   assert.deepEqual(r.findings.filter((f) => f.code === "offline").map((f) => f.nodes[0]), ["lamp3"]);
 });
+
+test("frame errors that follow one device are reported at the device, not as interference", () => {
+  // P loses frames with W1, W2, W3; those three talk to each other cleanly. X ↔ Y is plain interference.
+  const r = (source: string, target: string, frameErrorRate: number) => ({ source, target, type: "router" as const, lqIn: 3, lqOut: 3, rssi: -65, frameErrorRate });
+  const g: Graph = {
+    networks: [{ name: "Home", extPanId: "AA", collectedAt: 1_000 }],
+    nodes: ["P", "W1", "W2", "W3", "X", "Y"].map((id) => node(id)),
+    links: [r("P", "W1", 0.4), r("P", "W2", 0.3), r("P", "W3", 0.25), r("W1", "W2", 0), r("W2", "W3", 0.02), r("W1", "W3", 0.01), r("X", "Y", 0.3)],
+    builtAt: 0,
+  };
+  const res = diagnose(input({ graph: g }));
+  const dev = res.findings.find((f) => f.code === "device_errors");
+  assert.deepEqual(dev?.nodes, ["P"]);
+  assert.deepEqual(dev?.params, { name: "P", count: 3, total: 3, fer: 32, clean: 1 });
+  const inter = res.findings.find((f) => f.code === "interference");
+  assert.deepEqual(inter?.links, [["X", "Y"]]);
+
+  // when the neighbours are just as bad among themselves, it is the place, not the device
+  const noisy: Graph = { ...g, links: g.links.map((l) => (l.source.startsWith("W") ? { ...l, frameErrorRate: 0.2 } : l)) };
+  const res2 = diagnose(input({ graph: noisy }));
+  assert.ok(!codes(res2).includes("device_errors"));
+  assert.equal(res2.findings.find((f) => f.code === "interference")?.params?.count, 7);
+});

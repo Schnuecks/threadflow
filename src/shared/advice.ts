@@ -191,6 +191,18 @@ const de: Record<string, Advice> = {
     steps: () => ["Gerät kurz stromlos machen.", "Hält der Fehler an, Gerät neu interviewen oder neu koppeln."],
     ok: "Keine Geräte melden Netzfehler",
   },
+  device_errors: {
+    title: (p) => `${p.name} verliert Pakete mit fast allen Nachbarn`,
+    why: (p) =>
+      `${p.count} von ${p.total} Verbindungen von ${p.name} verlieren im Schnitt ${p.fer} % der Pakete, obwohl der Pegel gut ist. Dieselben Nachbarn untereinander kommen auf nur ${p.clean} %. Eine Störung im Raum träfe alle Verbindungen dort – diese Fehler folgen dem Gerät. Meist ist sein Funk ausgelastet (z. B. Bluetooth oder WLAN im selben Chip) oder die Firmware hat ein Problem.`,
+    steps: () => [
+      "Firmware des Geräts aktualisieren und das Gerät einmal neu starten.",
+      "Teilt sich das Gerät den Funkchip mit WLAN oder Bluetooth (Lautsprecher, TV-Boxen, Hubs), hilft es oft, es im WLAN auf 5 GHz zu halten.",
+      "Gerät testweise ein Stück umstellen: Bleiben die Fehler, liegt es am Gerät, nicht am Ort.",
+      "Harmlos, solange es genug andere gute Wege gibt; als Leader oder einziger Router aber spürbar langsamer.",
+    ],
+    ok: "Kein Gerät mit gehäuften Paketverlusten",
+  },
   interference: {
     title: (p) => `Funkstörung auf ${p.count} ${Number(p.count) === 1 ? "Verbindung" : "Verbindungen"}`,
     why: (p) =>
@@ -391,6 +403,18 @@ const en: Record<string, Advice> = {
     why: (p) => `The device itself reports an active fault (${faultText(String(p.faults))}).`,
     steps: () => ["Power-cycle the device.", "If it persists, re-interview or re-commission it."],
     ok: "No device reports network faults",
+  },
+  device_errors: {
+    title: (p) => `${p.name} loses frames with almost all neighbours`,
+    why: (p) =>
+      `${p.count} of ${p.total} links of ${p.name} lose ${p.fer} % of their frames on average despite a good signal. The same neighbours among each other lose only ${p.clean} %. Interference in a room would hit every link there – these errors follow the device. Usually its radio is busy (e.g. Bluetooth or Wi-Fi on the same chip) or its firmware has a problem.`,
+    steps: () => [
+      "Update the device's firmware and restart it once.",
+      "If the device shares its radio with Wi-Fi or Bluetooth (speakers, TV boxes, hubs), keeping it on 5 GHz Wi-Fi often helps.",
+      "Move the device a little as a test: if the errors stay, it is the device, not the place.",
+      "Harmless as long as there are other good paths; as leader or only router it slows the mesh down noticeably.",
+    ],
+    ok: "No device with piled-up frame losses",
   },
   interference: {
     title: (p) => `Interference on ${p.count} link${Number(p.count) === 1 ? "" : "s"}`,
