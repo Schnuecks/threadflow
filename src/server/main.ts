@@ -6,6 +6,8 @@ import path from "node:path";
 import { Collector } from "./collector.ts";
 import { History } from "./history.ts";
 import { Spectrum } from "./spectrum.ts";
+import { channelsFromEnv, HomeAssistant, Notifier } from "./integrations.ts";
+import type { HealthReport } from "../shared/graph.ts";
 import { ActionError, Actions, type ActionRequest } from "./actions.ts";
 import { buildNetwork, decodeDataset } from "./network.ts";
 import { otbrActiveDataset } from "./otbr.ts";
@@ -49,6 +51,17 @@ const collector = new Collector({
   log,
 });
 const actions = new Actions(collector, log);
+
+// Home Assistant via MQTT discovery and notifications, both optional
+const homeAssistant = HomeAssistant.fromEnv(env, about.version, log);
+homeAssistant?.start();
+const notifier = new Notifier(channelsFromEnv(env), { level: env.NOTIFY_LEVEL, lang: env.THREADFLOW_LANG, log });
+if (notifier.active) log(`Notifications for ${env.NOTIFY_LEVEL === "critical" ? "critical" : "warning and critical"} findings`);
+collector.subscribe((type, data) => {
+  if (type !== "health") return;
+  homeAssistant?.update(collector.graph, data as HealthReport);
+  if (notifier.active) notifier.update(data as HealthReport);
+});
 
 // AUTO_REVIVE=true: re-interview devices the doctor finds hanging, at most once an hour each
 const AUTO_REVIVE = env.AUTO_REVIVE === "true";
@@ -285,6 +298,7 @@ server.listen(PORT, () => {
 for (const sig of ["SIGTERM", "SIGINT"] as const)
   process.on(sig, () => {
     collector.stop();
+    homeAssistant?.stop();
     server.close();
     process.exit(0);
   });
