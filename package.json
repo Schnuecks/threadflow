@@ -31,5 +31,10 @@
     "@types/three": "0.186.0",
     "typescript": "7.0.2",
     "vite": "8.3.5"
-  }
+  },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/Schnuecks/threadflow"
+  },
+  "homepage": "https://github.com/Schnuecks/threadflow"
 }
