@@ -103,7 +103,7 @@ export class HomeAssistant {
 
   update(graph: Graph, health: HealthReport) {
     const fers = graph.links.map((l) => l.frameErrorRate).filter((x): x is number => x != null);
-    const serious = health.findings.filter((f) => f.severity !== "info");
+    const serious = health.findings.filter((f) => f.severity !== "info" && !f.known);
     const advice = adviceIn(this.lang);
     const state = JSON.stringify({
       health: health.score,
@@ -213,7 +213,7 @@ export class Notifier {
     const out: { title: string; message: string; severity: Severity | "resolved" }[] = [];
     const present = new Set<string>();
     for (const f of health.findings) {
-      if (rank[f.severity] < this.minRank) continue;
+      if (rank[f.severity] < this.minRank || f.known) continue;
       const k = key(f);
       present.add(k);
       const s = this.seen.get(k);

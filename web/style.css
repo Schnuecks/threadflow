@@ -1612,3 +1612,23 @@ dd {
 
 .ack { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin: -4px 0 14px; }
 .ack span { flex: 1; min-width: 140px; }
+
+.finding.known { opacity: 0.55; }
+.finding.known::before { background: var(--faint); }
+.finding.known .sev { color: var(--faint); }
+.note.known { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; border-color: var(--faint); }
+.note.known .btn { margin-left: auto; }
+.known-form { display: grid; grid-template-columns: 1fr auto auto; gap: 8px; align-items: center; margin: 0 0 14px; }
+.known-form p { grid-column: 1 / -1; margin: 0; }
+.known-form input, .known-form select { min-width: 0; }
+.known-form input,
+.known-form select {
+  padding: 7px 10px;
+  border-radius: 10px;
+  border: 1px solid var(--edge-strong);
+  background: rgba(255, 255, 255, 0.04);
+  color: var(--text);
+  font: inherit;
+  font-size: 13px;
+}
+.known-form select option { background: var(--bg); }

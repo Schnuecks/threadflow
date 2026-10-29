@@ -27,6 +27,7 @@ const C = {
   poor: color("--poor"),
   child: color("--child"),
   bg: color("--bg"),
+  known: color("--faint"),
 };
 
 const SIZE: Record<Role, number> = { leader: 6, router: 5, reed: 3.6, end_device: 3.2, sleepy_end_device: 2.8, unknown: 3.2 };
@@ -734,7 +735,9 @@ function renderPanel() {
     <div class="actions">
       <button class="btn" id="focus-btn">${icons.radar}${t.focus}</button>
       ${(n as any).fx != null ? `<button class="btn" id="unpin">${icons.pin}${t.unpin}</button>` : ""}
+      ${n.known ? "" : `<button class="btn" id="known-btn">${icons.flag}${t.knownMark}</button>`}
     </div>
+    ${knownSection(n)}
     ${deviceSection(n)}
     <h3>${t.history24}</h3>
     <div class="charts" id="charts"></div>
@@ -761,6 +764,7 @@ function renderPanel() {
   panel.querySelector("#unpin")?.addEventListener("click", () => unpin(n));
   void fillCharts(n);
   panel.querySelector("#focus-btn")?.addEventListener("click", () => setFocus(n.id));
+  bindKnown(panel, n);
   panel.querySelectorAll<HTMLButtonElement>("button[data-action]").forEach((b) =>
     b.addEventListener("click", () => askAction(n, b.dataset.action as ActionName)),
   );
@@ -1248,12 +1252,49 @@ function ring(score: number, size: number, stroke: number) {
   </svg>`;
 }
 
+// ---------- Known problems: a device that is already dealt with (e.g. will be replaced) ----------
+
+function knownSection(n: N) {
+  if (n.known)
+    return `<div class="note known small"><b>${t.knownTitle}:</b> ${esc(n.known.reason)}${
+      n.known.until ? ` · ${esc(t.knownUntil(new Date(n.known.until).toLocaleDateString(lang, { dateStyle: "medium" })))}` : ""
+    }<button class="btn small" id="known-clear">${t.knownClear}</button></div>`;
+  return `<form class="known-form" id="known-form" hidden>
+    <p class="muted small">${t.knownHint}</p>
+    <input name="reason" maxlength="80" value="${esc(t.knownDefault)}" aria-label="${t.knownReason}">
+    <select name="days" aria-label="${t.knownFor}">
+      ${[0, 7, 30, 90].map((d) => `<option value="${d}" ${d === 30 ? "selected" : ""}>${esc(t.knownDays(d))}</option>`).join("")}
+    </select>
+    <button class="btn small primary">${t.save}</button>
+  </form>`;
+}
+
+function bindKnown(panel: HTMLElement, n: N) {
+  const send = (method: "POST" | "DELETE", body: object = {}) =>
+    fetch(`api/known/${encodeURIComponent(n.id)}`, { method, headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+  const form = panel.querySelector<HTMLFormElement>("#known-form");
+  panel.querySelector("#known-btn")?.addEventListener("click", () => {
+    if (!form) return;
+    form.hidden = !form.hidden;
+    if (!form.hidden) form.querySelector("input")?.select();
+  });
+  form?.addEventListener("submit", (e) => {
+    e.preventDefault();
+    const data = new FormData(form);
+    const reason = String(data.get("reason") ?? "").trim();
+    if (!reason) return;
+    form.querySelector("button")!.disabled = true;
+    void send("POST", { reason, days: Number(data.get("days")) });
+  });
+  panel.querySelector("#known-clear")?.addEventListener("click", () => void send("DELETE"));
+}
+
 function renderHealthButton() {
   const btn = document.getElementById("health") as HTMLButtonElement;
   btn.hidden = !health;
   if (!health) return;
   const counts = { critical: 0, warning: 0, info: 0 };
-  for (const f of health.findings) counts[f.severity]++;
+  for (const f of health.findings) if (!f.known) counts[f.severity]++;
   btn.innerHTML = `${ring(health.score, 30, 3.5)}<b style="color:${scoreColor(health.score)}">${health.score}</b>
     <span>${t.diagnosis}</span>${counts.critical + counts.warning ? `<i class="count ${counts.critical ? "crit" : "warn"}">${counts.critical + counts.warning}</i>` : ""}`;
   btn.title = `${t.healthScore}: ${health.score} – ${scoreWord(health.score)}`;
@@ -1277,11 +1318,11 @@ function findingCard(f: Finding, i: number) {
   const a = adviceFor(f.code);
   const p = f.params ?? {};
   const chips = f.nodes.slice(0, 12).map(nodeChip).join("");
-  return `<article class="finding ${f.severity}">
+  return `<article class="finding ${f.severity}${f.known ? " known" : ""}">
     <header><span class="sev">${t.severity[f.severity]}</span><h4>${esc(a.title(p))}</h4></header>
     <p>${esc(a.why(p))}</p>
     ${chips ? `<div class="chips">${chips}${f.nodes.length > 12 ? `<span class="muted small">+${f.nodes.length - 12}</span>` : ""}</div>` : ""}
-    <details ${f.severity === "critical" ? "open" : ""}><summary>${t.whatToDo}</summary><ol>${a.steps(p).map((s) => `<li>${esc(s)}</li>`).join("")}</ol></details>
+    <details ${f.severity === "critical" && !f.known ? "open" : ""}><summary>${t.whatToDo}</summary><ol>${a.steps(p).map((s) => `<li>${esc(s)}</li>`).join("")}</ol></details>
     <div class="actions" style="margin:0">
       ${f.action?.type === "interview" ? `<button class="btn small primary" data-revive="${f.action.matterNodeId}">${icons.refresh}${t.reconnect}</button>` : ""}
       ${f.nodes.length ? `<button class="btn small" data-show="${i}">${icons.radar}${t.showInMesh}</button>` : ""}
@@ -1299,6 +1340,10 @@ function renderHealth(panel: HTMLElement) {
     panel.innerHTML = head + `<div class="spinner"></div>`;
   } else {
     const ev = h.events.slice(0, 40);
+    // keep the index into h.findings: the buttons refer to it
+    const indexed = h.findings.map((f, i) => [f, i] as const);
+    const active = indexed.filter(([f]) => !f.known);
+    const known = indexed.filter(([f]) => f.known);
     panel.innerHTML = `${head}
       <div class="score-hero">
         ${ring(h.score, 96, 8)}
@@ -1309,8 +1354,9 @@ function renderHealth(panel: HTMLElement) {
         ${h.acknowledgedAt ? `<span class="muted small">${esc(t.acknowledgedSince(when(h.acknowledgedAt)))}</span><button class="btn small" id="unack">${t.unacknowledge}</button>` : `<span class="muted small">${t.acknowledgeHint}</span>`}
         <button class="btn small primary" id="ack">${icons.flag}${t.acknowledge}</button>
       </div>
-      <h3>${t.findings_} (${h.findings.length})</h3>
-      ${h.findings.length ? h.findings.map(findingCard).join("") : `<div class="note ok">${t.allGood}</div>`}
+      <h3>${t.findings_} (${active.length})</h3>
+      ${active.length ? active.map(([f, i]) => findingCard(f, i)).join("") : `<div class="note ok">${t.allGood}</div>`}
+      ${known.length ? `<h3 style="margin-top:20px">${t.knownTitle} (${known.length})</h3>${known.map(([f, i]) => findingCard(f, i)).join("")}` : ""}
       ${changesSection()}
       <h3 style="margin-top:20px">${t.eventsTitle}</h3>
       ${
@@ -1387,17 +1433,20 @@ const problemMarkers = new Map<string, THREE.Mesh>();
 const problemLinks = new Map<string, THREE.Color>();
 
 function updateMarkers() {
-  const sev = new Map<string, "critical" | "warning">();
+  const sev = new Map<string, "critical" | "warning" | "known">();
+  const rank = { known: 0, warning: 1, critical: 2 };
   // links that are no longer affected get their own colour back
   for (const l of graph.links) if (problemLinks.has(`${l.source}|${l.target}`)) linkMaterials.get(linkKey(l))?.color.set(baseColor(l));
   problemLinks.clear();
   for (const f of health?.findings ?? []) {
     if (f.severity === "info") continue;
-    for (const id of f.nodes) if (sev.get(id) !== "critical") sev.set(id, f.severity);
-    for (const [a, b] of f.links ?? []) problemLinks.set(`${a}|${b}`, new THREE.Color(f.severity === "critical" ? C.poor : C.fair));
+    // known problems get a grey ring and leave their links alone
+    const s = f.known ? "known" : f.severity;
+    for (const id of f.nodes) if (rank[s] > rank[sev.get(id) ?? "known"] || !sev.has(id)) sev.set(id, s);
+    if (!f.known) for (const [a, b] of f.links ?? []) problemLinks.set(`${a}|${b}`, new THREE.Color(f.severity === "critical" ? C.poor : C.fair));
   }
   for (const [id, m] of problemMarkers)
-    if (!sev.has(id) || m.parent !== nodesById.get(id)?.__obj) {
+    if (sev.get(id) !== m.userData.sev || m.parent !== nodesById.get(id)?.__obj) {
       m.parent?.remove(m);
       (m.material as THREE.Material).dispose();
       problemMarkers.delete(id);
@@ -1408,9 +1457,9 @@ function updateMarkers() {
     const size = SIZE[n.role] * (n.kind === "border_router" ? 1.35 : 1);
     const m = new THREE.Mesh(
       markerGeo,
-      new THREE.MeshBasicMaterial({ color: s === "critical" ? C.poor : C.fair, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending }),
+      new THREE.MeshBasicMaterial({ color: s === "critical" ? C.poor : s === "known" ? C.known : C.fair, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending }),
     );
-    m.userData = { base: size * 2.6 };
+    m.userData = { base: size * 2.6, sev: s };
     m.rotation.x = Math.PI / 2;
     n.__obj.add(m);
     problemMarkers.set(id, m);

@@ -199,6 +199,21 @@ async function postRefresh(req: http.IncomingMessage, res: http.ServerResponse) 
   json(res, 200, { ok: true });
 }
 
+async function postKnown(req: http.IncomingMessage, res: http.ServerResponse, id: string) {
+  if (!sameOrigin(req)) return json(res, 403, { error: "cross-origin request refused" });
+  try {
+    const body = req.method === "POST" ? await readJson(req) : {};
+    const reason = String(body.reason ?? "").trim();
+    if (req.method === "POST" && !reason) return json(res, 400, { error: "a known problem needs a reason" });
+    const days = Number(body.days);
+    const until = days > 0 ? Date.now() + Math.min(days, 365) * 24 * HOUR : undefined;
+    if (!collector.markKnown(id, reason, until)) return json(res, 404, { error: "no such device" });
+    json(res, 200, { ok: true });
+  } catch (e) {
+    json(res, 400, { error: (e as Error).message });
+  }
+}
+
 async function postParseCode(req: http.IncomingMessage, res: http.ServerResponse) {
   if (!sameOrigin(req)) return json(res, 403, { error: "cross-origin request refused" });
   try {
@@ -241,6 +256,8 @@ const server = http.createServer((req, res) => {
   if (url.pathname === "/api/actions" && req.method === "POST") return void postAction(req, res);
   if (url.pathname === "/api/parse-code" && req.method === "POST") return void postParseCode(req, res);
   if (url.pathname === "/api/refresh" && req.method === "POST") return void postRefresh(req, res);
+  const known = /^\/api\/known\/([^/]+)$/.exec(url.pathname);
+  if (known && (req.method === "POST" || req.method === "DELETE")) return void postKnown(req, res, decodeURIComponent(known[1]));
   if (url.pathname === "/api/health/acknowledge" && (req.method === "POST" || req.method === "DELETE")) {
     if (!sameOrigin(req)) return json(res, 403, { error: "cross-origin request refused" });
     const at = req.method === "POST" ? Date.now() : undefined;

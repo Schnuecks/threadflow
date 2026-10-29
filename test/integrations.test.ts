@@ -82,3 +82,10 @@ test("notifications: level critical ignores warnings", () => {
   assert.deepEqual(n.update(report([stuck]), 1), []);
   assert.deepEqual(n.update(report([stuck]), 2), []);
 });
+
+test("notifications: known problems stay quiet", () => {
+  const n = new Notifier([], { settleMs: 0, log: () => {} });
+  n.update(report([]), 0);
+  assert.deepEqual(n.update(report([{ ...stuck, known: true }]), 1), []);
+  assert.deepEqual(n.update(report([{ ...stuck, known: true }]), 2), []);
+});

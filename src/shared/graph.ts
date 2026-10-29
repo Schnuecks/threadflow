@@ -26,6 +26,8 @@ export interface GraphNode {
   model?: string;
   /** Room, from Home Assistant when connected */
   area?: string;
+  /** Marked as a known problem */
+  known?: { reason: string; until?: number };
   /** Unicast packets per minute (sent + received) between the last two diagnostics, routers only */
   traffic?: number;
   /** End devices attached to this router that no other node accounts for */
@@ -211,6 +213,19 @@ export interface Finding {
   /** Affected links as [source, target] */
   links?: [string, string][];
   params?: Record<string, string | number>;
+  /** All its devices are marked as a known problem: shown, but not counted or notified */
+  known?: boolean;
+}
+
+/** A device marked as a known problem, e.g. "will be replaced" */
+export interface KnownProblem {
+  /** Graph node id at the time of marking */
+  id: string;
+  matterNodeId?: number;
+  reason: string;
+  at: number;
+  /** Counts again from then on */
+  until?: number;
 }
 
 export interface HealthReport {

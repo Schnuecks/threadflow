@@ -157,6 +157,17 @@ export class Collector {
     this.examine();
   }
 
+  /** Mark a device as a known problem (reason empty: remove the mark); false if there is no such device */
+  markKnown(id: string, reason: string, until?: number): boolean {
+    const n = this.graph.nodes.find((x) => x.id === id);
+    if (!n) return false;
+    const history = this.opts.history;
+    for (const k of history.known()) if (k.id === n.id || (k.matterNodeId != null && k.matterNodeId === n.matterNodeId)) history.clearKnown(k.id);
+    if (reason) history.setKnown({ id: n.id, matterNodeId: n.matterNodeId, reason, at: Date.now(), until });
+    this.scheduleRebuild();
+    return true;
+  }
+
   /** Build the graph again from what is known, e.g. after names changed */
   rebuild() {
     this.scheduleRebuild();
@@ -178,6 +189,11 @@ export class Collector {
             : [],
       });
       this.addTraffic();
+      const known = this.opts.history.known();
+      for (const n of this.graph.nodes) {
+        const k = known.find((k) => k.id === n.id || (k.matterNodeId != null && k.matterNodeId === n.matterNodeId));
+        if (k) n.known = k.until ? { reason: k.reason, until: k.until } : { reason: k.reason };
+      }
       if (this.opts.deviceName)
         for (const n of this.graph.nodes) {
           const own = n.matterNodeId != null ? this.opts.deviceName(n.matterNodeId) : undefined;
@@ -221,6 +237,7 @@ export class Collector {
         partitionChanges: [...history.counts("partition", since).values()].reduce((a, b) => a + b, 0),
         borderRouterApi: this.status.borderRouter.connected,
         spectrum: this.opts.spectrum?.(this.dataset?.channelMask, this.dataset?.channel),
+        known: new Set(this.graph.nodes.filter((n) => n.known && (!n.known.until || n.known.until > Date.now())).map((n) => n.id)),
       });
       this.health = {
         ...report,
