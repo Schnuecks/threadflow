@@ -185,3 +185,31 @@ export interface SourceStatus {
   /** false when the server runs with READ_ONLY=true */
   actions: boolean;
 }
+
+export type Severity = "critical" | "warning" | "info";
+
+/** One problem the doctor found. Texts live in the client (code + params), so they can be translated. */
+export interface Finding {
+  code: string;
+  severity: Severity;
+  /** Graph node ids the finding is about */
+  nodes: string[];
+  /** Affected links as [source, target] */
+  links?: [string, string][];
+  params?: Record<string, string | number>;
+}
+
+export interface HealthReport {
+  /** 0–100 */
+  score: number;
+  findings: Finding[];
+  /** Codes of the checks that found nothing */
+  passed: string[];
+  /** Events of the last 24 hours, newest first */
+  events: { at: number; id: string; name: string; type: string; detail?: string }[];
+  /** Since when ThreadFlow has been watching (ms), undefined without history */
+  observedSince?: number;
+  /** false: history lives in memory only and is lost on restart */
+  persistent: boolean;
+  builtAt: number;
+}

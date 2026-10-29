@@ -5,9 +5,12 @@
 // minute, a fresh MeshCoP query and the neighbor tables only every `diagRefresh`. Sleepy devices
 // are never polled; their neighbor table comes from the last subscription report.
 
-import type { Graph, SourceStatus } from "../shared/graph.ts";
+import type { Graph, HealthReport, NetworkInfo, SourceStatus } from "../shared/graph.ts";
+import { diagnose } from "./doctor.ts";
+import type { History } from "./history.ts";
+import { buildNetwork, decodeDataset, type Dataset } from "./network.ts";
 import { MatterClient } from "./matter.ts";
-import { otbrNode, type OtbrNode } from "./otbr.ts";
+import { otbrActiveDataset, otbrNode, type OtbrNode } from "./otbr.ts";
 import { buildGraph, isThreadNode, trafficRate, type BorderRouter, type DiagNetwork, type MatterNode, type TrafficSample } from "./topology.ts";
 
 export interface CollectorOptions {
@@ -21,6 +24,8 @@ export interface CollectorOptions {
   poll: number;
   /** Whether management actions are allowed */
   actions: boolean;
+  /** Where events and samples are remembered */
+  history: History;
   log: (...args: unknown[]) => void;
 }
 
@@ -33,10 +38,14 @@ const MATTER_CANDIDATES = [
 ];
 const OTBR_PORT = 8081;
 
-type Listener = (type: "graph" | "status" | "action", data: unknown) => void;
+type Listener = (type: "graph" | "status" | "action" | "health", data: unknown) => void;
 
 export class Collector {
   graph: Graph = { networks: [], nodes: [], links: [], builtAt: 0 };
+  network: NetworkInfo | undefined;
+  health: HealthReport | undefined;
+  private dataset: Dataset | undefined;
+  private lastSnapshot = 0;
   status: SourceStatus;
 
   private matter: MatterClient | undefined;
@@ -121,7 +130,7 @@ export class Collector {
     this.matter?.close();
   }
 
-  emit(type: "graph" | "status" | "action", data: unknown) {
+  emit(type: "graph" | "status" | "action" | "health", data: unknown) {
     for (const fn of this.listeners) fn(type, data);
   }
 
@@ -145,7 +154,43 @@ export class Collector {
       });
       this.addTraffic();
       this.emit("graph", this.graph);
+      this.examine();
     }, 300);
+  }
+
+  /** Network overview, history and doctor after every rebuild */
+  private examine() {
+    try {
+      this.network = buildNetwork({ diagnostics: this.diagnostics, borderRouters: this.borderRouters, dataset: this.dataset, otbr: this.otbr });
+      const collectedAt = this.graph.networks[0]?.collectedAt ?? 0;
+      // samples only for a new diagnostics snapshot; events on every change
+      const snapshot = collectedAt > this.lastSnapshot;
+      if (snapshot) this.lastSnapshot = collectedAt;
+      const history = this.opts.history;
+      // without a dataset the mesh-local prefix cannot be told from an OMR prefix: no prefix events then
+      history.record(this.graph, this.dataset ? this.network : undefined, Date.now(), snapshot);
+      const since = Date.now() - 24 * 3600_000;
+      const report = diagnose({
+        graph: this.graph,
+        network: this.network,
+        restarts: history.counts("restart", since),
+        offlines: history.counts("offline", since),
+        parentChanges: history.counts("parent", since),
+        omrChanges: [...history.counts("omr", since).values()].reduce((a, b) => a + b, 0),
+        partitionChanges: [...history.counts("partition", since).values()].reduce((a, b) => a + b, 0),
+        borderRouterApi: this.status.borderRouter.connected,
+      });
+      this.health = {
+        ...report,
+        events: history.events(since).slice(0, 200),
+        observedSince: history.since(),
+        persistent: history.persistent,
+        builtAt: Date.now(),
+      };
+      this.emit("health", this.health);
+    } catch (e) {
+      this.opts.log(`Doctor: ${(e as Error).message}`);
+    }
   }
 
   /** Packets per minute for every router, from the counters of consecutive diagnostics */
@@ -241,6 +286,11 @@ export class Collector {
       try {
         const node = await otbrNode(url, 3_000);
         this.otbr = node;
+        try {
+          this.dataset = decodeDataset(await otbrActiveDataset(url, 3_000));
+        } catch {
+          // keep the last one
+        }
         if (this.status.borderRouter.url !== url || !this.status.borderRouter.connected)
           this.opts.log(`Border router ${url}: ${node.networkName ?? "?"}, ${node.state ?? "?"}`);
         this.setStatus({ borderRouter: { url, connected: true } });

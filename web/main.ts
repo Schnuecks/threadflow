@@ -3,7 +3,8 @@ import * as THREE from "three";
 import SpriteText from "three-spritetext";
 import { forceX, forceY, forceZ } from "d3-force-3d";
 import { renderSVG } from "uqr";
-import type { ActionRecord, CommissioningWindow, FabricInfo, NetworkInfo, ParsedCode, Graph, GraphLink, GraphNode, Role, SourceStatus } from "../src/shared/graph.ts";
+import { adviceFor } from "./doctor-texts.ts";
+import type { ActionRecord, CommissioningWindow, Finding, HealthReport, FabricInfo, NetworkInfo, ParsedCode, Graph, GraphLink, GraphNode, Role, SourceStatus } from "../src/shared/graph.ts";
 import "@fontsource-variable/inter";
 import "@fontsource-variable/space-grotesk";
 import "@fontsource-variable/jetbrains-mono";
@@ -432,13 +433,16 @@ function hopsFrom(root: string, hops: number) {
   return seen;
 }
 
-function setFocus(id: string | undefined, hops = focusHops) {
+/** selectRoot false: only fly there and keep whatever the side panel shows */
+function setFocus(id: string | undefined, hops = focusHops, selectRoot = true) {
   focusRoot = id && nodesById.has(id) ? id : undefined;
   focusHops = hops;
   focusIds = focusRoot ? hopsFrom(focusRoot, focusHops) : undefined;
   applyFocus();
   renderFocusChip();
-  if (focusRoot) select(focusRoot, true);
+  if (!focusRoot) return;
+  if (selectRoot) select(focusRoot, true);
+  else flyTo(nodesById.get(focusRoot)!);
 }
 
 /** Hide everything outside the focus directly on the objects; nothing gets rebuilt */
@@ -474,6 +478,9 @@ let focusSet = new Set<string>();
 let actionLog: ActionRecord[] = [];
 /** The network overview is open in the side panel instead of a device */
 let networkView: { loading?: boolean; error?: string; info?: NetworkInfo } | undefined;
+/** The diagnosis is open in the side panel */
+let healthView = false;
+let health: HealthReport | undefined;
 /** Fabric lists loaded on request, per Matter node id */
 const fabricsByNode = new Map<number, { loading?: boolean; error?: string; list?: FabricInfo[] }>();
 
@@ -541,15 +548,19 @@ function hover(n: N | null) {
 function select(id: string | undefined, fly = false) {
   selected = id;
   networkView = undefined;
+  healthView = false;
   focusSet = id ? neighborsOf(id) : new Set();
   refreshStyles();
   renderPanel();
   const n = id && nodesById.get(id);
-  if (n && fly && n.x != null) {
-    const dist = 140;
-    const r = 1 + dist / Math.hypot(n.x, n.y ?? 0, n.z ?? 0);
-    fg.cameraPosition({ x: n.x * r, y: (n.y ?? 0) * r + 20, z: (n.z ?? 0) * r }, n as { x: number; y: number; z: number }, 900);
-  }
+  if (n && fly) flyTo(n);
+}
+
+function flyTo(n: N) {
+  if (n.x == null) return;
+  const dist = 140;
+  const r = 1 + dist / (Math.hypot(n.x, n.y ?? 0, n.z ?? 0) || 1);
+  fg.cameraPosition({ x: n.x * r, y: (n.y ?? 0) * r + 20, z: (n.z ?? 0) * r }, n as { x: number; y: number; z: number }, 900);
 }
 
 /** Take a new graph from the server; existing nodes keep their position */
@@ -605,6 +616,8 @@ function update(next: Graph) {
     requestAnimationFrame(applyFocus);
   }
   syncLinkMaterials(next.links);
+  // node objects may be new after an update: re-attach markers on the next frame
+  requestAnimationFrame(updateMarkers);
   intro();
   if (selected && !nodesById.has(selected)) selected = undefined;
   focusSet = neighborsOf(hovered ?? selected ?? "");
@@ -674,6 +687,7 @@ function renderSummary() {
 
 function renderPanel() {
   const panel = document.getElementById("panel")!;
+  if (healthView && !selected) return renderHealth(panel);
   if (networkView && !selected) return renderNetwork(panel);
   const n = selected ? nodesById.get(selected) : undefined;
   panel.hidden = !n;
@@ -1003,6 +1017,166 @@ addEventListener("keydown", (e) => {
   }
 });
 
+// ---------- Diagnosis ----------
+
+const scoreColor = (s: number) => (s >= 85 ? C.good : s >= 60 ? C.fair : C.poor);
+const scoreWord = (s: number) => t.scoreWords[s >= 95 ? 3 : s >= 85 ? 2 : s >= 60 ? 1 : 0];
+
+/** A ring that fills with the score */
+function ring(score: number, size: number, stroke: number) {
+  const r = (size - stroke) / 2;
+  const c = 2 * Math.PI * r;
+  const col = scoreColor(score);
+  return `<svg class="ring" width="${size}" height="${size}" viewBox="0 0 ${size} ${size}" aria-hidden="true">
+    <circle cx="${size / 2}" cy="${size / 2}" r="${r}" fill="none" stroke="rgba(255,255,255,.08)" stroke-width="${stroke}"/>
+    <circle cx="${size / 2}" cy="${size / 2}" r="${r}" fill="none" stroke="${col}" stroke-width="${stroke}" stroke-linecap="round"
+      stroke-dasharray="${(c * score) / 100} ${c}" transform="rotate(-90 ${size / 2} ${size / 2})" style="filter:drop-shadow(0 0 4px ${col})"/>
+  </svg>`;
+}
+
+function renderHealthButton() {
+  const btn = document.getElementById("health") as HTMLButtonElement;
+  btn.hidden = !health;
+  if (!health) return;
+  const counts = { critical: 0, warning: 0, info: 0 };
+  for (const f of health.findings) counts[f.severity]++;
+  btn.innerHTML = `${ring(health.score, 30, 3.5)}<b style="color:${scoreColor(health.score)}">${health.score}</b>
+    <span>${t.diagnosis}</span>${counts.critical + counts.warning ? `<i class="count ${counts.critical ? "crit" : "warn"}">${counts.critical + counts.warning}</i>` : ""}`;
+  btn.title = `${t.healthScore}: ${health.score} – ${scoreWord(health.score)}`;
+}
+
+function openHealth() {
+  selected = undefined;
+  networkView = undefined;
+  healthView = true;
+  focusSet = new Set();
+  refreshStyles();
+  renderPanel();
+}
+
+const nodeChip = (id: string) => {
+  const n = nodesById.get(id);
+  return n ? `<button class="chip-node" data-id="${esc(id)}"><span class="dot" style="background:${n.available ? C[n.kind] : C.poor}"></span>${esc(n.name)}</button>` : "";
+};
+
+function findingCard(f: Finding, i: number) {
+  const a = adviceFor(f.code);
+  const p = f.params ?? {};
+  const chips = f.nodes.slice(0, 12).map(nodeChip).join("");
+  return `<article class="finding ${f.severity}">
+    <header><span class="sev">${t.severity[f.severity]}</span><h4>${esc(a.title(p))}</h4></header>
+    <p>${esc(a.why(p))}</p>
+    ${chips ? `<div class="chips">${chips}${f.nodes.length > 12 ? `<span class="muted small">+${f.nodes.length - 12}</span>` : ""}</div>` : ""}
+    <details ${f.severity === "critical" ? "open" : ""}><summary>${t.whatToDo}</summary><ol>${a.steps(p).map((s) => `<li>${esc(s)}</li>`).join("")}</ol></details>
+    ${f.nodes.length ? `<button class="btn small" data-show="${i}">${icons.radar}${t.showInMesh}</button>` : ""}
+  </article>`;
+}
+
+function renderHealth(panel: HTMLElement) {
+  panel.hidden = false;
+  const h = health;
+  const head = `<header><div><h2>${t.diagnosis}</h2><div class="sub">${h?.observedSince ? esc(t.observedSince(new Date(h.observedSince).toLocaleString(lang, { dateStyle: "medium", timeStyle: "short" }))) : ""}</div></div>
+    <button class="close" title="${t.close}" aria-label="${t.close}">${icons.close}</button></header>`;
+  if (!h) {
+    panel.innerHTML = head + `<div class="spinner"></div>`;
+  } else {
+    const ev = h.events.slice(0, 40);
+    panel.innerHTML = `${head}
+      <div class="score-hero">
+        ${ring(h.score, 96, 8)}
+        <div><b style="color:${scoreColor(h.score)}">${h.score}</b><span>${esc(scoreWord(h.score))}</span></div>
+      </div>
+      ${h.persistent ? "" : `<div class="note warn small">${t.notPersistent}</div>`}
+      <h3>${t.findings_} (${h.findings.length})</h3>
+      ${h.findings.length ? h.findings.map(findingCard).join("") : `<div class="note ok">${t.allGood}</div>`}
+      <h3 style="margin-top:20px">${t.eventsTitle}</h3>
+      ${
+        ev.length
+          ? `<ul class="timeline">${ev
+              .map(
+                (e) =>
+                  `<li data-id="${esc(e.id)}"><time>${fmtTime(e.at)}</time><span>${e.id === "network" ? "" : `<b>${esc(nodesById.get(e.id)?.name ?? e.name)}</b> `}${esc(t.eventTypes[e.type] ?? e.type)}</span></li>`,
+              )
+              .join("")}</ul>`
+          : `<div class="muted small" style="margin-bottom:18px">${t.noEvents}</div>`
+      }
+      <h3 style="margin-top:20px">${t.passedTitle} (${h.passed.length})</h3>
+      <div class="passed">${h.passed.map((c) => `<span>✓ ${esc(adviceFor(c).ok)}</span>`).join("")}</div>`;
+  }
+  panel.querySelector(".close")!.addEventListener("click", () => {
+    healthView = false;
+    panel.hidden = true;
+  });
+  panel.querySelectorAll<HTMLElement>(".chip-node, .timeline li[data-id]").forEach((el) =>
+    el.addEventListener("click", () => {
+      const id = el.dataset.id!;
+      if (nodesById.has(id)) select(id, true);
+    }),
+  );
+  panel.querySelectorAll<HTMLButtonElement>("button[data-show]").forEach((b) =>
+    b.addEventListener("click", () => {
+      const f = h!.findings[Number(b.dataset.show)];
+      const first = f.nodes.find((id) => nodesById.has(id));
+      if (!first) return;
+      // focus on the affected device and its neighbours, keep the diagnosis open
+      setFocus(first, 1, false);
+    }),
+  );
+}
+
+// Problem markers in the mesh: warning rings around affected devices, flickering links
+const markerGeo = new THREE.TorusGeometry(1, 0.06, 6, 48);
+const markers = new Map<string, THREE.Mesh>();
+const problemLinks = new Map<string, THREE.Color>();
+
+function updateMarkers() {
+  const sev = new Map<string, "critical" | "warning">();
+  // links that are no longer affected get their own colour back
+  for (const l of graph.links) if (problemLinks.has(`${l.source}|${l.target}`)) linkMaterials.get(linkKey(l))?.color.set(baseColor(l));
+  problemLinks.clear();
+  for (const f of health?.findings ?? []) {
+    if (f.severity === "info") continue;
+    for (const id of f.nodes) if (sev.get(id) !== "critical") sev.set(id, f.severity);
+    for (const [a, b] of f.links ?? []) problemLinks.set(`${a}|${b}`, new THREE.Color(f.severity === "critical" ? C.poor : C.fair));
+  }
+  for (const [id, m] of markers)
+    if (!sev.has(id) || m.parent !== nodesById.get(id)?.__obj) {
+      m.parent?.remove(m);
+      (m.material as THREE.Material).dispose();
+      markers.delete(id);
+    }
+  for (const [id, s] of sev) {
+    const n = nodesById.get(id);
+    if (!n?.__obj || markers.has(id)) continue;
+    const size = SIZE[n.role] * (n.kind === "border_router" ? 1.35 : 1);
+    const m = new THREE.Mesh(
+      markerGeo,
+      new THREE.MeshBasicMaterial({ color: s === "critical" ? C.poor : C.fair, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending }),
+    );
+    m.userData = { base: size * 2.6 };
+    m.rotation.x = Math.PI / 2;
+    n.__obj.add(m);
+    markers.set(id, m);
+  }
+}
+
+animate((t) => {
+  for (const m of markers.values()) {
+    const p = (t * 0.8) % 1;
+    m.scale.setScalar(m.userData.base * (1 + p * 0.9));
+    (m.material as THREE.MeshBasicMaterial).opacity = 0.9 * (1 - p);
+  }
+  // flicker the affected links between their own colour and the warning colour
+  const k = (Math.sin(t * 9) + 1) / 2;
+  for (const l of graph.links) {
+    const warn = problemLinks.get(`${l.source}|${l.target}`);
+    const mat = linkMaterials.get(linkKey(l));
+    if (warn && mat) mat.color.set(baseColor(l)).lerp(warn, k);
+  }
+});
+
+document.getElementById("health")!.addEventListener("click", () => (healthView && !selected ? ((healthView = false), renderPanel(), (document.getElementById("panel")!.hidden = true)) : openHealth()));
+
 // ---------- Network overview ----------
 
 async function openNetwork() {
@@ -1293,3 +1467,9 @@ events.addEventListener("actions", (e) => {
   renderPanel();
 });
 events.addEventListener("action", (e) => onAction(JSON.parse((e as MessageEvent).data)));
+events.addEventListener("health", (e) => {
+  health = JSON.parse((e as MessageEvent).data);
+  renderHealthButton();
+  updateMarkers();
+  if (healthView && !selected) renderPanel();
+});
