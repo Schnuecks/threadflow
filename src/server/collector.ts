@@ -154,8 +154,9 @@ export class Collector {
         borderRouters: this.borderRouters,
         nodes: [...this.nodes.values()],
         addresses: this.addresses,
+        // the own border router, also when it is attached as a child and missing from the diagnostics
         knownRouters:
-          this.otbr?.extAddress && this.otbr.rloc16 && (this.otbr.state === "router" || this.otbr.state === "leader")
+          this.otbr?.extAddress && this.otbr.rloc16 && ["router", "leader", "child"].includes(this.otbr.state ?? "")
             ? [{ extAddress: this.otbr.extAddress, rloc16: parseInt(this.otbr.rloc16, 16) }]
             : [],
       });
