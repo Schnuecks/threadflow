@@ -1618,6 +1618,7 @@ dd {
 .finding.known .sev { color: var(--faint); }
 .note.known { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; border-color: var(--faint); }
 .note.known .btn { margin-left: auto; }
+.known-form[hidden] { display: none; }
 .known-form { display: grid; grid-template-columns: 1fr auto auto; gap: 8px; align-items: center; margin: 0 0 14px; }
 .known-form p { grid-column: 1 / -1; margin: 0; }
 .known-form input, .known-form select { min-width: 0; }
