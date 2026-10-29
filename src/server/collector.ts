@@ -151,6 +151,12 @@ export class Collector {
     this.emit("status", this.status);
   }
 
+  /** Past events no longer count (undefined: they count again); the doctor runs at once */
+  acknowledge(at: number | undefined) {
+    this.opts.history.acknowledge(at);
+    this.examine();
+  }
+
   /** Build the graph again from what is known, e.g. after names changed */
   rebuild() {
     this.scheduleRebuild();
@@ -202,7 +208,9 @@ export class Collector {
       const history = this.opts.history;
       // without a dataset the mesh-local prefix cannot be told from an OMR prefix: no prefix events then
       history.record(this.graph, this.dataset ? this.network : undefined, Date.now(), snapshot);
-      const since = Date.now() - 24 * 3600_000;
+      // events of the last 24 hours, or since the findings were acknowledged
+      const acknowledged = history.acknowledgedAt();
+      const since = Math.max(Date.now() - 24 * 3600_000, acknowledged ?? 0);
       const report = diagnose({
         graph: this.graph,
         network: this.network,
@@ -219,6 +227,7 @@ export class Collector {
         events: history.events(since).slice(0, 200),
         observedSince: history.since(),
         persistent: history.persistent,
+        acknowledgedAt: acknowledged != null && acknowledged > Date.now() - 24 * 3600_000 ? acknowledged : undefined,
         pending: this.network.pending,
         builtAt: Date.now(),
       };

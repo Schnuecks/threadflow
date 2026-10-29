@@ -241,6 +241,14 @@ const server = http.createServer((req, res) => {
   if (url.pathname === "/api/actions" && req.method === "POST") return void postAction(req, res);
   if (url.pathname === "/api/parse-code" && req.method === "POST") return void postParseCode(req, res);
   if (url.pathname === "/api/refresh" && req.method === "POST") return void postRefresh(req, res);
+  if (url.pathname === "/api/health/acknowledge" && (req.method === "POST" || req.method === "DELETE")) {
+    if (!sameOrigin(req)) return json(res, 403, { error: "cross-origin request refused" });
+    const at = req.method === "POST" ? Date.now() : undefined;
+    collector.acknowledge(at);
+    // a marker, so the state before and after can be compared later
+    if (at) collector.emit("markers", (history.addMarker(env.THREADFLOW_LANG === "de" ? "Diagnose bestätigt" : "Findings acknowledged", at, true), history.markers(Date.now() - 14 * 24 * HOUR)));
+    return json(res, 200, { acknowledgedAt: at ?? null });
+  }
   if (req.method !== "GET") return json(res, 405, { error: "method not allowed" });
   const deviceHistory = /^\/api\/history\/device\/([^/]+)$/.exec(url.pathname);
   if (deviceHistory) {

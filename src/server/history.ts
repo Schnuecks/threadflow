@@ -215,6 +215,22 @@ export class History {
     this.db.prepare("DELETE FROM markers WHERE at < ?").run(cut);
   }
 
+  // ---------- Acknowledgement ----------
+
+  /** From when on past events count again, after someone said "seen, start fresh" */
+  acknowledgedAt(): number | undefined {
+    const row = this.db.prepare("SELECT value FROM state WHERE key = 'acknowledged'").get() as { value: string } | undefined;
+    return row ? Number(row.value) || undefined : undefined;
+  }
+
+  acknowledge(at: number | undefined) {
+    if (at == null) this.db.prepare("DELETE FROM state WHERE key = 'acknowledged'").run();
+    else
+      this.db
+        .prepare("INSERT INTO state (key, value) VALUES ('acknowledged', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value")
+        .run(String(at));
+  }
+
   // ---------- Markers ----------
 
   addMarker(label: string, at = Date.now(), auto = false): Marker {
