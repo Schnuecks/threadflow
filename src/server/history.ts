@@ -43,7 +43,7 @@ const DAY = 24 * 3600_000;
 
 
 export class History {
-  private db: DatabaseSync;
+  readonly db: DatabaseSync;
   private last = new Map<string, DeviceState>();
   private lastNetwork: { omr: string; partitions: string; channel?: number } | undefined;
   readonly persistent: boolean;

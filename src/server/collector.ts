@@ -5,7 +5,7 @@
 // minute, a fresh MeshCoP query and the neighbor tables only every `diagRefresh`. Sleepy devices
 // are never polled; their neighbor table comes from the last subscription report.
 
-import type { Graph, HealthReport, NetworkInfo, SourceStatus } from "../shared/graph.ts";
+import type { Graph, HealthReport, NetworkInfo, SourceStatus, SpectrumInfo } from "../shared/graph.ts";
 import { diagnose } from "./doctor.ts";
 import type { History } from "./history.ts";
 import { buildNetwork, decodeDataset, type Dataset } from "./network.ts";
@@ -26,6 +26,8 @@ export interface CollectorOptions {
   actions: boolean;
   /** Where events and samples are remembered */
   history: History;
+  /** Noise per channel from energy scans, if there are any */
+  spectrum?: (allowed: number[] | undefined, current: number | undefined) => SpectrumInfo;
   log: (...args: unknown[]) => void;
 }
 
@@ -196,6 +198,7 @@ export class Collector {
         omrChanges: [...history.counts("omr", since).values()].reduce((a, b) => a + b, 0),
         partitionChanges: [...history.counts("partition", since).values()].reduce((a, b) => a + b, 0),
         borderRouterApi: this.status.borderRouter.connected,
+        spectrum: this.opts.spectrum?.(this.dataset?.channelMask, this.dataset?.channel),
       });
       this.health = {
         ...report,

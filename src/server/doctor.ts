@@ -1,7 +1,8 @@
 // The doctor: looks at the mesh as a whole and over time and turns what it sees into findings with a
 // cause the user can act on. Pure function; the client holds the texts (explanation and steps) per code.
 
-import type { Finding, Graph, GraphLink, GraphNode, NetworkInfo, Severity } from "../shared/graph.ts";
+import type { Finding, Graph, GraphLink, GraphNode, NetworkInfo, Severity, SpectrumInfo } from "../shared/graph.ts";
+import { quieterChannel } from "./spectrum.ts";
 
 export interface DoctorInput {
   graph: Graph;
@@ -15,6 +16,8 @@ export interface DoctorInput {
   partitionChanges: number;
   /** Whether the border router REST API is reachable */
   borderRouterApi: boolean;
+  /** Noise per channel, when energy scans are collected */
+  spectrum?: SpectrumInfo;
   now?: number;
 }
 
@@ -177,6 +180,20 @@ export function diagnose(input: DoctorInput): { score: number; findings: Finding
     return all.length
       ? { code: "wifi_overlap", severity: "info", nodes: [], params: { channel: ch, wifi: all.join(", "), free: freeWifi(ch).join(", ") } }
       : undefined;
+  });
+
+  check("quieter_channel", () => {
+    if (!input.spectrum) return undefined;
+    const q = quieterChannel(input.spectrum);
+    if (!q) return undefined;
+    // who leads the mesh decides whether a channel change can be started from the own border router
+    const leader = graph.nodes.find((n) => n.role === "leader");
+    return {
+      code: "quieter_channel",
+      severity: "info",
+      nodes: [],
+      params: { current: q.current, currentP90: q.currentP90, best: q.best, bestP90: q.bestP90, gain: q.gain, leader: leader?.name ?? "?", leaderVendor: leader?.vendor ?? "" },
+    };
   });
 
   check("border_router_partition", () => {

@@ -4,7 +4,8 @@ import SpriteText from "three-spritetext";
 import { forceX, forceY, forceZ } from "d3-force-3d";
 import { renderSVG } from "uqr";
 import { adviceFor } from "./doctor-texts.ts";
-import { lineChart, sparkline } from "./charts.ts";
+import { lineChart, sparkline, spectrumChart } from "./charts.ts";
+import type { SpectrumInfo } from "../src/shared/graph.ts";
 import type { ActionRecord, CommissioningWindow, Comparison, DeviceHistory, Finding, HealthReport, Marker, FabricInfo, NetworkInfo, ParsedCode, Graph, GraphLink, GraphNode, Role, SourceStatus } from "../src/shared/graph.ts";
 import "@fontsource-variable/inter";
 import "@fontsource-variable/space-grotesk";
@@ -479,6 +480,7 @@ let focusSet = new Set<string>();
 let actionLog: ActionRecord[] = [];
 /** The network overview is open in the side panel instead of a device */
 let networkView: { loading?: boolean; error?: string; info?: NetworkInfo } | undefined;
+let spectrum: (SpectrumInfo & { available?: boolean }) | undefined;
 /** The diagnosis is open in the side panel */
 let healthView = false;
 let health: HealthReport | undefined;
@@ -1416,8 +1418,9 @@ async function openNetwork() {
   networkView = { loading: true, info: networkView?.info };
   renderPanel();
   try {
-    const res = await fetch("api/network");
+    const [res, sp] = await Promise.all([fetch("api/network"), fetch("api/spectrum?hours=24").catch(() => undefined)]);
     networkView = res.ok ? { info: await res.json() } : { error: (await res.json()).error ?? t.failed };
+    spectrum = sp?.ok ? await sp.json() : undefined;
   } catch (e) {
     networkView = { error: (e as Error).message };
   }
@@ -1452,6 +1455,8 @@ function renderNetwork(panel: HTMLElement) {
         ${row(t.updated, fmtTime(graph.networks[0]?.collectedAt))}
       </dl>
       <div class="actions"><button class="btn" id="refresh" ${status?.actions === false ? "disabled" : ""}>${t.refresh}</button></div>
+      <h3>${t.spectrumTitle}</h3>
+      <div id="spectrum"></div>
       <h3>${t.findings}</h3>
       <div class="note ${findings.length ? "warn" : "ok"}">${findings.length ? findings.map(esc).join("<br>") : t.noFindings}</div>
       ${
@@ -1487,6 +1492,28 @@ function renderNetwork(panel: HTMLElement) {
     renderPanel();
     panel.hidden = true;
   });
+  const spBox = panel.querySelector("#spectrum");
+  if (spBox) {
+    if (!spectrum?.scans) spBox.innerHTML = `<div class="muted small" style="margin-bottom:18px">${t.spectrumMissing}</div>`;
+    else {
+      const help = document.createElement("div");
+      help.className = "muted small";
+      help.style.margin = "-4px 0 8px";
+      help.textContent = t.spectrumHelp(spectrum.scans);
+      spBox.replaceChildren(
+        help,
+        spectrumChart(spectrum.channels, {
+          current: spectrum.current,
+          allowed: spectrum.allowed,
+          wifi: [1, 6, 11],
+          color: C.thread,
+          currentColor: C.matter,
+          mutedColor: C.child,
+          labels: t.spectrumLabels,
+        }),
+      );
+    }
+  }
   panel.querySelector("#refresh")?.addEventListener("click", async (e) => {
     const btn = e.currentTarget as HTMLButtonElement;
     btn.disabled = true;

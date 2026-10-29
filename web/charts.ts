@@ -164,3 +164,99 @@ export function sparkline(values: (number | undefined)[], color: string): string
   const pts = v.map((val, i) => `${((i / (v.length - 1)) * w).toFixed(1)},${(h - 1 - ((val - lo) / (hi - lo)) * (h - 2)).toFixed(1)}`).join(" ");
   return `<svg class="spark" width="${w}" height="${h}" viewBox="0 0 ${w} ${h}" aria-hidden="true"><polyline points="${pts}" fill="none" stroke="${color}" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round"/></svg>`;
 }
+
+export interface SpectrumBar {
+  channel: number;
+  median?: number;
+  p90?: number;
+  max?: number;
+  samples: number;
+}
+
+export interface SpectrumOptions {
+  current?: number;
+  allowed?: number[];
+  /** Wi-Fi channels to draw as bands above the bars */
+  wifi: number[];
+  color: string;
+  currentColor: string;
+  mutedColor: string;
+  labels: { wifi: string; median: string; p90: string; max: string; samples: string; notAllowed: string };
+}
+
+/**
+ * Noise per Thread channel: the bar reaches the usual level (median), a tick marks how loud it often
+ * gets (90th percentile), a dot the loudest scan. Higher means louder; the axis runs from −100 dBm.
+ */
+export function spectrumChart(bars: SpectrumBar[], o: SpectrumOptions): HTMLElement {
+  const box = document.createElement("figure");
+  box.className = "chart spectrum";
+  const W2 = 334;
+  const H2 = 150;
+  const P = { top: 26, right: 4, bottom: 18, left: 30 };
+  const lo = -100;
+  const hi = -30;
+  const n = bars.length;
+  const slot = (W2 - P.left - P.right) / n;
+  const x = (i: number) => P.left + i * slot;
+  const y = (v: number) => P.top + (1 - (Math.min(hi, Math.max(lo, v)) - lo) / (hi - lo)) * (H2 - P.top - P.bottom);
+  const svg = svgEl("svg", { viewBox: `0 0 ${W2} ${H2}`, width: "100%", role: "img", "aria-label": "Thread channel noise" });
+
+  for (const v of [-90, -70, -50]) {
+    svg.append(svgEl("line", { x1: P.left, x2: W2 - P.right, y1: y(v), y2: y(v), class: "grid" }));
+    const t = svgEl("text", { x: P.left - 4, y: y(v) + 3, "text-anchor": "end", class: "axis" });
+    t.textContent = String(v);
+    svg.append(t);
+  }
+  // Wi-Fi bands: a 20 MHz Wi-Fi channel covers about ±11 MHz around its centre
+  const freqX = (f: number) => P.left + ((f - (2405 - 2.5)) / 5) * slot;
+  for (const w of o.wifi) {
+    const fc = 2412 + 5 * (w - 1);
+    const x1 = Math.max(P.left, freqX(fc - 11));
+    const x2 = Math.min(W2 - P.right, freqX(fc + 11));
+    svg.append(svgEl("rect", { x: x1, y: 4, width: Math.max(0, x2 - x1), height: 12, rx: 6, class: "wifi-band" }));
+    const t = svgEl("text", { x: (x1 + x2) / 2, y: 13, "text-anchor": "middle", class: "wifi-label" });
+    t.textContent = `${o.labels.wifi} ${w}`;
+    svg.append(t);
+  }
+
+  bars.forEach((b, i) => {
+    const allowed = !o.allowed || o.allowed.includes(b.channel);
+    const col = b.channel === o.current ? o.currentColor : allowed ? o.color : o.mutedColor;
+    const cx = x(i) + slot / 2;
+    const bw = Math.max(4, slot - 6);
+    if (b.median != null) {
+      const top = y(b.median);
+      svg.append(svgEl("rect", { x: cx - bw / 2, y: top, width: bw, height: Math.max(2, y(lo) - top), rx: 3, fill: col, opacity: allowed ? (b.channel === o.current ? 0.95 : 0.6) : 0.25 }));
+    }
+    if (b.p90 != null) svg.append(svgEl("line", { x1: cx - bw / 2, x2: cx + bw / 2, y1: y(b.p90), y2: y(b.p90), stroke: col, "stroke-width": 2, "stroke-linecap": "round", opacity: allowed ? 1 : 0.4 }));
+    if (b.max != null) svg.append(svgEl("circle", { cx, cy: y(b.max), r: 2.5, fill: col, opacity: allowed ? 0.9 : 0.4 }));
+    const t = svgEl("text", { x: cx, y: H2 - 4, "text-anchor": "middle", class: b.channel === o.current ? "axis current" : "axis" });
+    t.textContent = String(b.channel);
+    svg.append(t);
+  });
+
+  // hover: the whole column is the hit target
+  const tip = document.createElement("div");
+  tip.className = "chart-tip";
+  tip.hidden = true;
+  const hl = svgEl("rect", { y: P.top - 4, height: H2 - P.top - P.bottom + 4, width: slot, class: "column-hl", visibility: "hidden" });
+  svg.insertBefore(hl, svg.firstChild);
+  svg.addEventListener("pointerleave", () => ((tip.hidden = true), hl.setAttribute("visibility", "hidden")));
+  svg.addEventListener("pointermove", (e) => {
+    const r = svg.getBoundingClientRect();
+    const px = ((e.clientX - r.left) / r.width) * W2;
+    const i = Math.min(n - 1, Math.max(0, Math.floor((px - P.left) / slot)));
+    const b = bars[i];
+    hl.setAttribute("x", String(x(i)));
+    hl.setAttribute("visibility", "visible");
+    const allowed = !o.allowed || o.allowed.includes(b.channel);
+    tip.textContent = b.samples
+      ? `${b.channel}: ${o.labels.median} ${b.median} · ${o.labels.p90} ${b.p90} · ${o.labels.max} ${b.max} dBm${allowed ? "" : ` · ${o.labels.notAllowed}`}`
+      : `${b.channel}: –`;
+    tip.hidden = false;
+    tip.style.left = `${Math.min(Math.max(((x(i) + slot / 2) / W2) * r.width, 110), r.width - 110)}px`;
+  });
+  box.append(svg, tip);
+  return box;
+}

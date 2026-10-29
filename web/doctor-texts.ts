@@ -241,6 +241,19 @@ const de: Record<string, Advice> = {
     steps: () => ["Im Seitenfeld unter „Controller anzeigen“ nicht mehr genutzte Controller entfernen."],
     ok: "Überall Controller-Plätze frei",
   },
+  quieter_channel: {
+    title: (p) => `Kanal ${p.best} ist deutlich ruhiger als dein Kanal ${p.current}`,
+    why: (p) =>
+      `In den Messungen der letzten 24 Stunden erreicht das Rauschen auf Kanal ${p.current} oft ${p.currentP90} dBm, auf Kanal ${p.best} nur ${p.bestP90} dBm – ${p.gain} dB weniger. Weniger Rauschen heißt weniger verlorene Pakete.`,
+    steps: (p) => [
+      String(p.leaderVendor).toLowerCase().startsWith("apple") || String(p.leader).toLowerCase().includes("pod")
+        ? `Vorsicht: Leader deines Netzes ist ${p.leader} (Apple). Ein Kanalwechsel lässt sich dann nicht zuverlässig vom eigenen Border Router aus anstoßen; schlägt er fehl, wechselt nur dieser und das Netz zerfällt.`
+        : "Ein Kanalwechsel muss vom Leader ins ganze Netz verteilt werden (Pending Dataset mit Vorlauf). Vorher das Dataset sichern und den Rückweg bereitlegen.",
+      "Erst über mehrere Tage beobachten: Ein einzelner ruhiger Tag (Nachbar im Urlaub) ist kein Grund für einen Wechsel.",
+      "Häufig hilft schon weniger: Störquellen in der Nähe der Border Router entfernen, eigenes 2,4-GHz-WLAN fest auf einen Kanal weit weg legen.",
+    ],
+    ok: "Dein Kanal ist so ruhig wie die anderen",
+  },
   pending_change: {
     title: (p) => `Kanalwechsel auf ${p.channel} angekündigt`,
     why: () =>
@@ -428,6 +441,19 @@ const PENDING_EN: Advice = {
   ok: "No change announced",
 };
 en.pending_change = PENDING_EN;
+en.quieter_channel = {
+  title: (p) => `Channel ${p.best} is clearly quieter than your channel ${p.current}`,
+  why: (p) =>
+    `In the scans of the last 24 hours the noise on channel ${p.current} often reaches ${p.currentP90} dBm, on channel ${p.best} only ${p.bestP90} dBm – ${p.gain} dB less. Less noise means fewer lost packets.`,
+  steps: (p) => [
+    String(p.leaderVendor).toLowerCase().startsWith("apple") || String(p.leader).toLowerCase().includes("pod")
+      ? `Careful: your mesh is led by ${p.leader} (Apple). A channel change then cannot be started reliably from your own border router; if it fails, only that one switches and the mesh splits.`
+      : "A channel change has to be spread by the leader to the whole mesh (pending dataset with a delay). Back up the dataset and have the way back ready.",
+    "Watch it over several days first: one quiet day (neighbours on holiday) is no reason to switch.",
+    "Often less is enough: remove sources of interference near the border routers, move your own 2.4 GHz Wi-Fi to a fixed channel far away.",
+  ],
+  ok: "Your channel is as quiet as the others",
+};
 
 const BOOT = {
   de: ["unbekannt", "Einschalten", "Unterspannung", "Software-Watchdog", "Hardware-Watchdog", "Software-Update", "Software-Neustart"],
