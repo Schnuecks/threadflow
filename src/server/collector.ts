@@ -28,6 +28,8 @@ export interface CollectorOptions {
   history: History;
   /** Noise per channel from energy scans, if there are any */
   spectrum?: (allowed: number[] | undefined, current: number | undefined) => SpectrumInfo;
+  /** Names people gave their devices elsewhere (Home Assistant), by Matter node id */
+  deviceName?: (matterNodeId: number) => { name: string; area?: string } | undefined;
   log: (...args: unknown[]) => void;
 }
 
@@ -149,6 +151,11 @@ export class Collector {
     this.emit("status", this.status);
   }
 
+  /** Build the graph again from what is known, e.g. after names changed */
+  rebuild() {
+    this.scheduleRebuild();
+  }
+
   private scheduleRebuild() {
     clearTimeout(this.rebuildTimer);
     this.rebuildTimer = setTimeout(() => {
@@ -165,6 +172,11 @@ export class Collector {
             : [],
       });
       this.addTraffic();
+      if (this.opts.deviceName)
+        for (const n of this.graph.nodes) {
+          const own = n.matterNodeId != null ? this.opts.deviceName(n.matterNodeId) : undefined;
+          if (own) Object.assign(n, own.area ? { name: own.name, area: own.area } : { name: own.name });
+        }
       // the channel is not part of the diagnostics; the border router's dataset knows it
       for (const net of this.graph.networks)
         if (this.dataset?.channel != null && (!this.dataset.extPanId || this.dataset.extPanId === net.extPanId)) net.channel = this.dataset.channel;

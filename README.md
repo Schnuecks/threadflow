@@ -58,6 +58,13 @@ With `MQTT_URL` ThreadFlow appears in Home Assistant through MQTT discovery as t
 | `MQTT_USER`, `MQTT_PASSWORD` / `MQTT_PASSWORD_FILE` | broker credentials |
 | `MQTT_DISCOVERY_PREFIX` | default `homeassistant` |
 
+Device names you gave in Home Assistant often exist only there; the device itself keeps its factory name. With `HA_URL` and a long-lived access token (HA profile → Security) ThreadFlow shows the Home Assistant name and room of every Matter device that HA and ThreadFlow share through the same Matter server, and picks up renames within ten minutes.
+
+| Variable | Meaning |
+| --- | --- |
+| `HA_URL` | e.g. `http://192.168.1.10:8123` |
+| `HA_TOKEN` / `HA_TOKEN_FILE` | long-lived access token |
+
 ### Notifications
 
 New warnings and critical findings are sent once they have lasted two minutes, and a short "resolved" message once they have been gone for five. Whatever exists when ThreadFlow starts is taken as known.

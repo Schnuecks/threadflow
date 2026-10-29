@@ -7,6 +7,7 @@ import { Collector } from "./collector.ts";
 import { History } from "./history.ts";
 import { Spectrum } from "./spectrum.ts";
 import { channelsFromEnv, HomeAssistant, Notifier } from "./integrations.ts";
+import { HaNames } from "./hanames.ts";
 import type { HealthReport } from "../shared/graph.ts";
 import { ActionError, Actions, type ActionRequest } from "./actions.ts";
 import { buildNetwork, decodeDataset } from "./network.ts";
@@ -40,6 +41,8 @@ const ingestSpectrum = () => {
 };
 ingestSpectrum();
 setInterval(ingestSpectrum, 60_000);
+// Device names and rooms from Home Assistant, optional
+const haNames = HaNames.fromEnv(env, log);
 const collector = new Collector({
   matterUrl: env.MATTER_SERVER_URL || undefined,
   otbrUrl: env.OTBR_URL || undefined,
@@ -48,8 +51,13 @@ const collector = new Collector({
   actions: env.READ_ONLY !== "true",
   history,
   spectrum: (allowed, current) => spectrum.summary(Date.now() - 24 * 3600_000, allowed, current),
+  deviceName: haNames ? (id) => haNames.get(id, collector.serverInfo?.compressed_fabric_id) : undefined,
   log,
 });
+if (haNames) {
+  haNames.onChange = () => collector.rebuild();
+  haNames.start();
+}
 const actions = new Actions(collector, log);
 
 // Home Assistant via MQTT discovery and notifications, both optional
