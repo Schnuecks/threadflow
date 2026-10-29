@@ -60,6 +60,7 @@ export class Collector {
   private matter: MatterClient | undefined;
   private nodes = new Map<number, MatterNode>();
   private addresses = new Map<number, string[]>();
+  private unresponsive = new Map<number, number>();
   private borderRouters: BorderRouter[] = [];
   private diagnostics: DiagNetwork[] = [];
   private otbr: OtbrNode | undefined;
@@ -156,6 +157,7 @@ export class Collector {
         borderRouters: this.borderRouters,
         nodes: [...this.nodes.values()],
         addresses: this.addresses,
+        unresponsive: this.unresponsive,
         // the own border router, also when it is attached as a child and missing from the diagnostics
         knownRouters:
           this.otbr?.extAddress && this.otbr.rloc16 && ["router", "leader", "child"].includes(this.otbr.state ?? "")
@@ -420,9 +422,16 @@ export class Collector {
       const sleepy = Object.keys(n.attributes).some((k) => k.startsWith("0/70/"));
       try {
         if (!sleepy) {
-          const r = await matter.command<Record<string, unknown>>("read_attribute", { node_id: n.node_id, attribute_path: "0/53/7" });
-          const table = r?.["0/53/7"];
-          if (Array.isArray(table)) n.attributes["0/53/7"] = table;
+          try {
+            const r = await matter.command<Record<string, unknown>>("read_attribute", { node_id: n.node_id, attribute_path: "0/53/7" }, 30_000);
+            const table = r?.["0/53/7"];
+            if (Array.isArray(table)) n.attributes["0/53/7"] = table;
+            this.unresponsive.delete(n.node_id);
+          } catch (e) {
+            // listed as available but does not answer: the Matter session may hang
+            this.unresponsive.set(n.node_id, (this.unresponsive.get(n.node_id) ?? 0) + 1);
+            throw e;
+          }
         }
         const ips = await matter.command<string[]>("get_node_ip_addresses", { node_id: n.node_id, prefer_cache: true });
         if (Array.isArray(ips)) this.addresses.set(n.node_id, ips);

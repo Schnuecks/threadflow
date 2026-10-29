@@ -181,3 +181,11 @@ test("the own border router attached as a child hangs off its parent", () => {
   assert.equal(otbr.role, "reed");
   assert.ok(g.links.some((l) => l.source === EXT_LAMP && l.target === otbr.id && l.type === "child"));
 });
+
+test("routers matched to a Matter node have a live radio; failed reads are carried over", () => {
+  const g = buildGraph({ diagnostics, borderRouters: [], nodes, addresses, unresponsive: new Map([[5, 2]]) });
+  const lamp = g.nodes.find((n) => n.matterNodeId === 5)!;
+  assert.equal(lamp.threadAlive, true);
+  assert.equal(lamp.unresponsive, 2);
+  assert.equal(g.nodes.find((n) => n.matterNodeId === 7)!.threadAlive, undefined);
+});

@@ -16,6 +16,10 @@ export interface GraphNode {
   matterNodeId?: number;
   /** false = the Matter server cannot reach the device */
   available: boolean;
+  /** The device answered the Thread network diagnostics, i.e. its radio is alive */
+  threadAlive?: boolean;
+  /** Consecutive Matter reads that failed although the Matter server lists the device as available */
+  unresponsive?: number;
   extAddress?: string;
   rloc16?: number;
   vendor?: string;
@@ -197,6 +201,8 @@ export type Severity = "critical" | "warning" | "info";
 /** One problem the doctor found. Texts live in the client (code + params), so they can be translated. */
 export interface Finding {
   code: string;
+  /** Something the user can do right from the finding */
+  action?: { type: "interview"; matterNodeId: number };
   severity: Severity;
   /** Graph node ids the finding is about */
   nodes: string[];

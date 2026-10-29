@@ -6,6 +6,7 @@
 
 ## What you see
 
+- **Hung devices:** when the Thread mesh says a device is on the radio but Matter gets no answer – the classic hung session after a power cut – ThreadFlow says so and reconnects it with one click, or on its own
 - **Diagnosis that explains:** ThreadFlow checks the mesh as a whole and over time – restarting devices, interference (good signal, many lost packets), bottleneck routers, a single border router, splits, changing OMR prefixes, Wi-Fi channel overlap, weak parents, duplicate names, outdated firmware, full controller slots and more. Every finding says what it means and what to do, and the affected devices pulse in the mesh. A health score sums it up.
 - **Built to impress:** glowing devices and links, a starfield, holographic rings for the layers, and an *Explode* button (or `E`) that blasts the mesh apart so every single link can be seen. Effects can be switched off for slower devices; dragged devices stay where you drop them
 - **The mesh in layers:** border routers on top, the router backbone in the middle, end devices and sleepy sensors below
@@ -43,6 +44,7 @@ Open `http://<host>:8080`. ThreadFlow looks for the Matter server on its usual a
 | `PORT` | `8080` | Port of the web interface |
 | `DATA_DIR` | `/data` | Where the history for the diagnosis is kept (SQLite); mount a volume here |
 | `READ_ONLY` | `false` | `true` turns off all device actions |
+| `AUTO_REVIVE` | `false` | `true` re-interviews devices whose Matter connection hangs (radio alive, Matter silent), at most once an hour each |
 
 A Compose example is in [compose.example.yml](compose.example.yml).
 
