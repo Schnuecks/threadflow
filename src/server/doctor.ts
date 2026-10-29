@@ -121,6 +121,17 @@ export function diagnose(input: DoctorInput): { score: number; findings: Finding
   };
 
   // --- Network as a whole ---
+  check("pending_change", () =>
+    network?.pending
+      ? {
+          code: "pending_change",
+          severity: "info",
+          nodes: [],
+          params: { channel: network.pending.channel ?? "?", minutes: Math.max(0, Math.round((network.pending.at - now) / 60_000)) },
+        }
+      : undefined,
+  );
+
   check("partition_split", () =>
     network && network.partitions.length > 1
       ? { code: "partition_split", severity: "critical", nodes: [], params: { count: network.partitions.length } }

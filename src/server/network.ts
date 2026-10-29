@@ -61,6 +61,7 @@ export interface NetworkInput {
   borderRouters: BorderRouter[];
   dataset?: Dataset;
   otbr?: { state?: string; rloc16?: string; extAddress?: string };
+  pending?: NetworkInfo["pending"];
 }
 
 export function buildNetwork(input: NetworkInput): NetworkInfo {
@@ -140,5 +141,6 @@ export function buildNetwork(input: NetworkInput): NetworkInfo {
     borderRouters,
     otherNetworks: [...others.values()],
     otbr: input.otbr ? { state: input.otbr.state, rloc16: input.otbr.rloc16 } : undefined,
+    pending: input.pending,
   };
 }

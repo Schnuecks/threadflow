@@ -10,7 +10,7 @@ import { diagnose } from "./doctor.ts";
 import type { History } from "./history.ts";
 import { buildNetwork, decodeDataset, type Dataset } from "./network.ts";
 import { MatterClient } from "./matter.ts";
-import { otbrActiveDataset, otbrNode, type OtbrNode } from "./otbr.ts";
+import { otbrActiveDataset, otbrNode, otbrPending, type OtbrNode, type PendingChange } from "./otbr.ts";
 import { buildGraph, isThreadNode, trafficRate, type BorderRouter, type DiagNetwork, type MatterNode, type TrafficSample } from "./topology.ts";
 
 export interface CollectorOptions {
@@ -45,6 +45,7 @@ export class Collector {
   network: NetworkInfo | undefined;
   health: HealthReport | undefined;
   private dataset: Dataset | undefined;
+  private pending: PendingChange | undefined;
   private lastSnapshot = 0;
   status: SourceStatus;
 
@@ -153,6 +154,9 @@ export class Collector {
             : [],
       });
       this.addTraffic();
+      // the channel is not part of the diagnostics; the border router's dataset knows it
+      for (const net of this.graph.networks)
+        if (this.dataset?.channel != null && (!this.dataset.extPanId || this.dataset.extPanId === net.extPanId)) net.channel = this.dataset.channel;
       this.emit("graph", this.graph);
       this.examine();
     }, 300);
@@ -161,7 +165,13 @@ export class Collector {
   /** Network overview, history and doctor after every rebuild */
   private examine() {
     try {
-      this.network = buildNetwork({ diagnostics: this.diagnostics, borderRouters: this.borderRouters, dataset: this.dataset, otbr: this.otbr });
+      this.network = buildNetwork({
+        diagnostics: this.diagnostics,
+        borderRouters: this.borderRouters,
+        dataset: this.dataset,
+        otbr: this.otbr,
+        pending: this.pending && this.pending.at > Date.now() - 60_000 ? this.pending : undefined,
+      });
       const collectedAt = this.graph.networks[0]?.collectedAt ?? 0;
       // samples only for a new diagnostics snapshot; events on every change
       const snapshot = collectedAt > this.lastSnapshot;
@@ -185,6 +195,7 @@ export class Collector {
         events: history.events(since).slice(0, 200),
         observedSince: history.since(),
         persistent: history.persistent,
+        pending: this.network.pending,
         builtAt: Date.now(),
       };
       this.emit("health", this.health);
@@ -290,6 +301,13 @@ export class Collector {
           this.dataset = decodeDataset(await otbrActiveDataset(url, 3_000));
         } catch {
           // keep the last one
+        }
+        try {
+          const pending = await otbrPending(url, 3_000);
+          // the server counts the delay down; keep the first deadline instead of moving it every poll
+          this.pending = pending && this.pending?.channel === pending.channel ? this.pending : pending;
+        } catch {
+          this.pending = undefined;
         }
         if (this.status.borderRouter.url !== url || !this.status.borderRouter.connected)
           this.opts.log(`Border router ${url}: ${node.networkName ?? "?"}, ${node.state ?? "?"}`);

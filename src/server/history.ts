@@ -16,6 +16,7 @@ export type EventType =
   | "parent"
   | "omr"
   | "partition"
+  | "channel"
   | "joined"
   | "left";
 
@@ -41,7 +42,7 @@ const DAY = 24 * 3600_000;
 export class History {
   private db: DatabaseSync;
   private last = new Map<string, DeviceState>();
-  private lastNetwork: { omr: string; partitions: string } | undefined;
+  private lastNetwork: { omr: string; partitions: string; channel?: number } | undefined;
   readonly persistent: boolean;
 
   private retentionDays: number;
@@ -84,7 +85,7 @@ export class History {
   }
 
   /** Compare the current graph with the last known state, store events and (with a new snapshot) samples */
-  record(graph: Graph, network: Pick<NetworkInfo, "omrPrefixes" | "partitions"> | undefined, now = Date.now(), snapshot = false) {
+  record(graph: Graph, network: Pick<NetworkInfo, "omrPrefixes" | "partitions" | "dataset"> | undefined, now = Date.now(), snapshot = false) {
     const events: HistoryEvent[] = [];
     const parentOf = new Map<string, string>();
     for (const l of graph.links) if (l.type === "child") parentOf.set(l.target, l.source);
@@ -131,7 +132,15 @@ export class History {
         if (partitions && this.lastNetwork.partitions && partitions !== this.lastNetwork.partitions)
           events.push({ at: now, id: "network", name: "network", type: "partition", detail: `${this.lastNetwork.partitions}>${partitions}` });
       }
-      if (omr || partitions) this.lastNetwork = { omr: omr || this.lastNetwork?.omr || "", partitions: partitions || this.lastNetwork?.partitions || "" };
+      const channel = network.dataset?.channel;
+      if (channel != null && this.lastNetwork?.channel != null && channel !== this.lastNetwork.channel)
+        events.push({ at: now, id: "network", name: "network", type: "channel", detail: `${this.lastNetwork.channel}>${channel}` });
+      if (omr || partitions || channel != null)
+        this.lastNetwork = {
+          omr: omr || this.lastNetwork?.omr || "",
+          partitions: partitions || this.lastNetwork?.partitions || "",
+          channel: channel ?? this.lastNetwork?.channel,
+        };
     }
 
     const insertEvent = this.db.prepare("INSERT INTO events (at, id, name, type, detail) VALUES (?, ?, ?, ?, ?)");
