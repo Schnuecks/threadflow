@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { compareVersions, diagnose, singlePoints, wifiOverlap, type DoctorInput } from "../src/server/doctor.ts";
+import { compareVersions, diagnose, freeWifi, singlePoints, wifiOverlap, type DoctorInput } from "../src/server/doctor.ts";
 import { History } from "../src/server/history.ts";
 import type { Graph, GraphNode, NetworkInfo } from "../src/shared/graph.ts";
 
@@ -45,9 +45,12 @@ const input = (over: Partial<DoctorInput> = {}): DoctorInput => ({
 const codes = (r: ReturnType<typeof diagnose>) => r.findings.map((f) => f.code);
 
 test("Wi-Fi channels overlapping a Thread channel", () => {
-  assert.deepEqual(wifiOverlap(25), [12, 13]);
-  assert.deepEqual(wifiOverlap(15), [2, 3, 4, 5]);
-  assert.deepEqual(wifiOverlap(26), [13]);
+  // Wi-Fi channel 11 is 3 MHz from Thread channel 25: not overlapping, but right next to it
+  assert.deepEqual(wifiOverlap(25), { overlap: [12, 13], adjacent: [11] });
+  assert.deepEqual(wifiOverlap(15), { overlap: [2, 3, 4, 5], adjacent: [1, 6] });
+  assert.deepEqual(wifiOverlap(26), { overlap: [13], adjacent: [12] });
+  assert.deepEqual(freeWifi(25), [1, 6]);
+  assert.deepEqual(freeWifi(15), [11]);
 });
 
 test("versions compare numerically", () => {

@@ -76,12 +76,13 @@ const de: Record<string, Advice> = {
     ok: "OMR-Präfix stabil",
   },
   wifi_overlap: {
-    title: (p) => `Thread-Kanal ${p.channel} teilt sich das Band mit WLAN-Kanal ${p.wifi}`,
+    title: (p) => `Thread-Kanal ${p.channel} verträgt sich nicht mit WLAN-Kanal ${p.wifi}`,
     why: () =>
-      "Thread und WLAN funken beide bei 2,4 GHz. Liegt ein WLAN-Netz auf einem überlappenden Kanal, gehen Thread-Pakete verloren, vor allem wenn viel Datenverkehr im WLAN ist.",
+      "Thread und WLAN funken beide bei 2,4 GHz. Ein WLAN auf einem dieser Kanäle überlappt Thread oder liegt direkt daneben; seine Ausläufer reichen hinein. Dann gehen Thread-Pakete verloren, vor allem bei viel WLAN-Verkehr und in der Nähe des Access Points.",
     steps: (p) => [
-      `Prüfe im Router (z. B. UniFi, Fritzbox), ob ein 2,4-GHz-WLAN auf Kanal ${p.wifi} funkt, auch Nachbarnetze.`,
-      "WLAN auf Kanal 1 oder 6 legen; Thread-Kanäle 25 und 26 liegen dann außerhalb.",
+      `Prüfe im Router (z. B. UniFi, Fritzbox), ob ein 2,4-GHz-WLAN auf Kanal ${p.wifi} funkt – auch auf „automatisch“ gestellte Access Points können dort landen.`,
+      `Die eigenen 2,4-GHz-WLANs fest auf Kanal ${p.free} legen, nicht auf automatisch.`,
+      "Die Sendeleistung auf 2,4 GHz auf „Mittel“ senken; die meisten Geräte nutzen ohnehin 5 oder 6 GHz.",
       "Den Thread-Kanal selbst zu wechseln ist aufwendig (alle Border Router müssen mitziehen) und nur der letzte Ausweg.",
     ],
     ok: "Kein Kanal-Konflikt mit WLAN",
@@ -284,11 +285,13 @@ const en: Record<string, Advice> = {
     ok: "OMR prefix stable",
   },
   wifi_overlap: {
-    title: (p) => `Thread channel ${p.channel} shares the band with Wi-Fi channel ${p.wifi}`,
-    why: () => "Thread and Wi-Fi both use 2.4 GHz. A Wi-Fi network on an overlapping channel makes Thread lose packets, especially with a lot of Wi-Fi traffic.",
+    title: (p) => `Thread channel ${p.channel} clashes with Wi-Fi channel ${p.wifi}`,
+    why: () =>
+      "Thread and Wi-Fi both use 2.4 GHz. A Wi-Fi network on one of these channels overlaps Thread or sits right next to it, and its side lobes reach in. Thread then loses packets, especially with heavy Wi-Fi traffic and near the access point.",
     steps: (p) => [
-      `Check your router whether a 2.4 GHz Wi-Fi uses channel ${p.wifi}, neighbours' networks included.`,
-      "Move Wi-Fi to channel 1 or 6; Thread channels 25 and 26 are then clear of it.",
+      `Check your router whether a 2.4 GHz Wi-Fi uses channel ${p.wifi} – access points set to “auto” can end up there too.`,
+      `Set your own 2.4 GHz Wi-Fi to channel ${p.free}, fixed rather than automatic.`,
+      "Lower the 2.4 GHz transmit power to “medium”; most devices use 5 or 6 GHz anyway.",
       "Changing the Thread channel itself is a big step (all border routers must follow) and the last resort.",
     ],
     ok: "No channel conflict with Wi-Fi",

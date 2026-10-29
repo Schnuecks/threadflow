@@ -41,12 +41,27 @@ const quality = (l: GraphLink) => {
   return q.length ? Math.min(...q) : undefined;
 };
 
-/** Thread channel (11–26) → Wi-Fi channels (1–13, 22 MHz wide) that overlap it */
-export function wifiOverlap(threadChannel: number): number[] {
+/**
+ * Thread channel (11–26) → Wi-Fi channels (1–13) that overlap it, and those right next to it. A
+ * 20 MHz Wi-Fi channel is about 22 MHz wide, but its side lobes still reach a few MHz further:
+ * Wi-Fi channel 11 is only 3 MHz away from Thread channel 25 and disturbs it noticeably.
+ */
+export function wifiOverlap(threadChannel: number): { overlap: number[]; adjacent: number[] } {
   const f = 2405 + 5 * (threadChannel - 11);
-  const out: number[] = [];
-  for (let w = 1; w <= 13; w++) if (Math.abs(f - (2412 + 5 * (w - 1))) < 12) out.push(w);
-  return out;
+  const overlap: number[] = [];
+  const adjacent: number[] = [];
+  for (let w = 1; w <= 13; w++) {
+    const d = Math.abs(f - (2412 + 5 * (w - 1)));
+    if (d < 12) overlap.push(w);
+    else if (d < 17) adjacent.push(w);
+  }
+  return { overlap, adjacent };
+}
+
+/** Of the usual non-overlapping Wi-Fi channels 1, 6 and 11, those that stay clear of a Thread channel */
+export function freeWifi(threadChannel: number): number[] {
+  const { overlap, adjacent } = wifiOverlap(threadChannel);
+  return [1, 6, 11].filter((w) => !overlap.includes(w) && !adjacent.includes(w));
 }
 
 /** Compare version strings numerically part by part (1.10.0 > 1.9.2) */
@@ -146,8 +161,11 @@ export function diagnose(input: DoctorInput): { score: number; findings: Finding
   check("wifi_overlap", () => {
     const ch = network?.dataset?.channel;
     if (ch == null) return undefined;
-    const wifi = wifiOverlap(ch);
-    return wifi.length ? { code: "wifi_overlap", severity: "info", nodes: [], params: { channel: ch, wifi: wifi.join(", ") } } : undefined;
+    const { overlap, adjacent } = wifiOverlap(ch);
+    const all = [...overlap, ...adjacent].sort((a, b) => a - b);
+    return all.length
+      ? { code: "wifi_overlap", severity: "info", nodes: [], params: { channel: ch, wifi: all.join(", "), free: freeWifi(ch).join(", ") } }
+      : undefined;
   });
 
   check("border_router_partition", () => {
