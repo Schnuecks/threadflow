@@ -11,6 +11,7 @@ const TLV_EXT_PAN_ID = 2;
 const TLV_NETWORK_NAME = 3;
 const TLV_MESH_LOCAL_PREFIX = 7;
 const TLV_ACTIVE_TIMESTAMP = 14;
+const TLV_CHANNEL_MASK = 53;
 
 export type Dataset = NonNullable<NetworkInfo["dataset"]>;
 
@@ -41,6 +42,20 @@ export function decodeDataset(hexTlvs: string): Dataset {
       case TLV_MESH_LOCAL_PREFIX:
         if (len === 8) out.meshLocalPrefix = prefix64(value.toString("hex"));
         break;
+      case TLV_CHANNEL_MASK: {
+        // entries of channel page (1), mask length (1), mask; bit 0 of the first byte (MSB) is channel 0
+        const chans: number[] = [];
+        for (let j = 0; j + 2 <= value.length; ) {
+          const page = value[j];
+          const ml = value[j + 1];
+          const mask = value.subarray(j + 2, j + 2 + ml);
+          j += 2 + ml;
+          if (page !== 0) continue;
+          for (let c = 0; c < ml * 8; c++) if ((mask[c >> 3] >> (7 - (c & 7))) & 1) chans.push(c);
+        }
+        out.channelMask = chans;
+        break;
+      }
       case TLV_ACTIVE_TIMESTAMP:
         // 48 bit seconds, 15 bit ticks, 1 bit authoritative
         if (len === 8) out.activeTimestamp = Number(value.readBigUInt64BE() >> 16n);

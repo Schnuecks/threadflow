@@ -48,6 +48,16 @@ A Compose example is in [compose.example.yml](compose.example.yml).
 
 ThreadFlow has no login of its own. Run it in your home network or behind a reverse proxy with authentication, or set `READ_ONLY=true`.
 
+## Spectrum (optional)
+
+ThreadFlow can show how noisy every Thread channel is, measured by your OpenThread border router's own radio. ThreadFlow cannot run commands in the border router's container, so a small script on the host does the scanning: `tools/otbr-spectrum.sh` appends a few energy scans to `spectrum.jsonl` in ThreadFlow's data directory. Run it every five minutes, e.g. with cron:
+
+```
+*/5 * * * * /path/to/otbr-spectrum.sh /path/to/threadflow-data/spectrum.jsonl
+```
+
+Each scan takes the border router off its channel for about half a second. After a day ThreadFlow knows which channels are quiet and tells you when another allowed channel is clearly quieter than yours.
+
 ## How it works
 
 Apart from the actions you start yourself, ThreadFlow only reads. The Matter server's Thread diagnostics give the routers and their links, the Matter devices give names, availability and their neighbor tables. To keep radio traffic low, fresh diagnostics are only requested every five minutes, and sleepy devices are never polled.

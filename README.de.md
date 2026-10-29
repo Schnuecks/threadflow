@@ -48,6 +48,16 @@ Ein Compose-Beispiel steht in [compose.example.yml](compose.example.yml).
 
 ThreadFlow hat keine eigene Anmeldung. Betreibe es im Heimnetz oder hinter einem Reverse Proxy mit Anmeldung, oder setze `READ_ONLY=true`.
 
+## Spektrum (optional)
+
+ThreadFlow kann zeigen, wie verrauscht jeder Thread-Kanal ist, gemessen mit dem Funkmodul deines OpenThread Border Routers. ThreadFlow kann im Container des Border Routers keine Befehle ausführen, deshalb misst ein kleines Skript auf dem Host: `tools/otbr-spectrum.sh` hängt ein paar Energiescans an `spectrum.jsonl` im Datenordner von ThreadFlow an. Lass es alle fünf Minuten laufen, zum Beispiel per cron:
+
+```
+*/5 * * * * /pfad/zu/otbr-spectrum.sh /pfad/zu/threadflow-daten/spectrum.jsonl
+```
+
+Jeder Scan nimmt den Border Router etwa eine halbe Sekunde von seinem Kanal. Nach einem Tag weiß ThreadFlow, welche Kanäle ruhig sind, und meldet, wenn ein anderer erlaubter Kanal deutlich ruhiger ist als deiner.
+
 ## Wie es funktioniert
 
 Abgesehen von den Aktionen, die du selbst startest, liest ThreadFlow nur. Die Thread-Diagnose des Matter-Servers liefert die Router und ihre Verbindungen, die Matter-Geräte liefern Namen, Erreichbarkeit und ihre Nachbartabellen. Damit wenig Funkverkehr entsteht, fragt ThreadFlow die Diagnose nur alle fünf Minuten frisch ab und weckt schlafende Geräte nie.

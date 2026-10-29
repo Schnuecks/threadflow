@@ -5,6 +5,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { Collector } from "./collector.ts";
 import { History } from "./history.ts";
+import { Spectrum } from "./spectrum.ts";
 import { ActionError, Actions, type ActionRequest } from "./actions.ts";
 import { buildNetwork, decodeDataset } from "./network.ts";
 import { otbrActiveDataset } from "./otbr.ts";
@@ -25,6 +26,18 @@ const about = {
 };
 
 const history = new History(env.DATA_DIR ?? "/data");
+// energy scans written by tools/otbr-spectrum.sh (optional)
+const spectrum = new Spectrum(history.db, env.SPECTRUM_FILE ?? path.join(env.DATA_DIR ?? "/data", "spectrum.jsonl"));
+const ingestSpectrum = () => {
+  try {
+    spectrum.ingest();
+    spectrum.prune(Date.now() - 14 * 24 * 3600_000);
+  } catch (e) {
+    log(`Spectrum: ${(e as Error).message}`);
+  }
+};
+ingestSpectrum();
+setInterval(ingestSpectrum, 60_000);
 const collector = new Collector({
   matterUrl: env.MATTER_SERVER_URL || undefined,
   otbrUrl: env.OTBR_URL || undefined,
@@ -32,6 +45,7 @@ const collector = new Collector({
   poll: 60_000,
   actions: env.READ_ONLY !== "true",
   history,
+  spectrum: (allowed, current) => spectrum.summary(Date.now() - 24 * 3600_000, allowed, current),
   log,
 });
 const actions = new Actions(collector, log);
@@ -218,6 +232,10 @@ const server = http.createServer((req, res) => {
       return json(res, 200, about);
     case "/api/actions":
       return json(res, 200, actions.log);
+    case "/api/spectrum": {
+      const ds = collector.network?.dataset;
+      return json(res, 200, { ...spectrum.summary(Date.now() - clampHours(url.searchParams.get("hours"), 24) * HOUR, ds?.channelMask, ds?.channel), available: spectrum.available });
+    }
     case "/api/markers":
       return json(res, 200, history.markers(Date.now() - clampHours(url.searchParams.get("hours"), 14 * 24) * HOUR));
     case "/api/health":

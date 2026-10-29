@@ -118,6 +118,8 @@ export interface NetworkInfo {
     meshLocalPrefix?: string;
     /** Seconds since epoch */
     activeTimestamp?: number;
+    /** Channels the network may use (Channel Mask TLV) */
+    channelMask?: number[];
   };
   routers: number;
   /** Thread allows at most 32 routers per partition */
@@ -257,4 +259,15 @@ export interface Comparison {
   };
   /** Mean frame error rate of each device's links before and after, most improved first */
   devices: { id: string; before: number; after: number }[];
+}
+
+/** Noise per Thread channel from the border router's energy scans */
+export interface SpectrumInfo {
+  scans: number;
+  since: number;
+  lastScan?: number;
+  current?: number;
+  /** Channels the network's channel mask allows; undefined when unknown */
+  allowed?: number[];
+  channels: { channel: number; median?: number; p90?: number; max?: number; samples: number }[];
 }

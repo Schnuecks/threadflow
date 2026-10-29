@@ -732,6 +732,27 @@ kbd {
   margin: 8px auto 14px;
 }
 
+.spectrum .wifi-band {
+  fill: rgba(255, 176, 32, 0.12);
+  stroke: rgba(255, 176, 32, 0.35);
+  stroke-width: 1;
+}
+
+.spectrum .wifi-label {
+  fill: var(--fair);
+  font-size: 8.5px;
+  font-weight: 600;
+}
+
+.spectrum .axis.current {
+  fill: var(--accent);
+  font-weight: 700;
+}
+
+.spectrum .column-hl {
+  fill: rgba(255, 255, 255, 0.05);
+}
+
 /* ---------- Changes and comparison ---------- */
 
 .changes {
