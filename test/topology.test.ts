@@ -160,3 +160,9 @@ test("traffic rate: packets per minute, nothing for restarts or the same snapsho
   assert.equal(trafficRate({ packets: 100, at: 0 }, { packets: 200, at: 10_000 }), undefined);
   assert.equal(trafficRate(undefined, { packets: 200, at: 10_000 }), undefined);
 });
+
+test("router count for the quick retry ignores children", async () => {
+  const { routerCount } = await import("../src/server/collector.ts");
+  assert.equal(routerCount(diagnostics), 2);
+  assert.equal(routerCount([]), 0);
+});

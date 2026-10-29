@@ -37,6 +37,12 @@ const MATTER_CANDIDATES = [
   "ws://host.docker.internal:5580/ws",
 ];
 const OTBR_PORT = 8081;
+/** Quick second look when the diagnostics look broken */
+const RETRY_AFTER = 60_000;
+
+/** Routers (not children) in the diagnostics of all networks */
+export const routerCount = (nets: DiagNetwork[]) =>
+  nets.reduce((n, net) => n + (net.nodes ?? []).filter((r) => (r.rloc16 & 0x1ff) === 0).length, 0);
 
 type Listener = (type: "graph" | "status" | "action" | "health", data: unknown) => void;
 
@@ -331,10 +337,19 @@ export class Collector {
       const matter = await this.connectMatter();
       this.borderRouters = await matter.command<BorderRouter[]>("get_thread_border_routers").catch(() => this.borderRouters);
       const radio = Date.now() - this.lastRadio >= this.opts.diagRefresh;
+      const before = routerCount(this.diagnostics);
       this.diagnostics = await this.readDiagnostics(matter, radio);
       if (radio) {
         await this.readNodes(matter);
         this.lastRadio = Date.now();
+        // An empty or suddenly much smaller mesh is often a moment of change (border router
+        // restarting, channel switch, partition merge): ask again in a minute instead of showing
+        // the gap until the next regular refresh
+        const after = routerCount(this.diagnostics);
+        if (after < 2 || (before >= 4 && after < before / 2)) {
+          this.opts.log(`Diagnostics show ${after} router(s) (before ${before}), asking again in a minute`);
+          this.lastRadio = Date.now() - this.opts.diagRefresh + RETRY_AFTER;
+        }
       }
       await this.findBorderRouter();
       this.scheduleRebuild();
