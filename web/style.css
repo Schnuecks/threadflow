@@ -641,6 +641,201 @@ kbd {
   font-size: 12px;
 }
 
+/* ---------- Charts ---------- */
+
+.charts {
+  margin: 0 0 18px;
+}
+
+.chart {
+  position: relative;
+  margin: 0 0 10px;
+  padding: 8px 10px 4px;
+  border-radius: 12px;
+  border: 1px solid var(--edge);
+  background: rgba(255, 255, 255, 0.025);
+}
+
+.chart figcaption {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.chart figcaption b {
+  color: var(--text);
+  font-family: var(--mono);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.chart svg {
+  display: block;
+  overflow: visible;
+}
+
+.chart .grid {
+  stroke: rgba(255, 255, 255, 0.07);
+  stroke-width: 1;
+}
+
+.chart .axis {
+  fill: var(--faint);
+  font-family: var(--mono);
+  font-size: 9px;
+}
+
+.chart .marker {
+  stroke: var(--fair);
+  stroke-width: 1;
+  stroke-dasharray: 3 3;
+  opacity: 0.8;
+}
+
+.chart .hair {
+  stroke: rgba(255, 255, 255, 0.35);
+  stroke-width: 1;
+}
+
+.chart-tip {
+  position: absolute;
+  top: 24px;
+  transform: translateX(-50%);
+  padding: 3px 8px;
+  border-radius: 8px;
+  border: 1px solid var(--edge-strong);
+  background: var(--glass-strong);
+  color: var(--text);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  pointer-events: none;
+}
+
+.chart-empty {
+  padding: 18px 0;
+  color: var(--faint);
+  text-align: center;
+}
+
+.spark {
+  margin-left: 4px;
+  vertical-align: middle;
+  opacity: 0.9;
+}
+
+.small-spinner {
+  width: 22px;
+  height: 22px;
+  margin: 8px auto 14px;
+}
+
+/* ---------- Changes and comparison ---------- */
+
+.changes {
+  list-style: none;
+  margin: 0 0 18px;
+  padding: 0;
+}
+
+.changes > li {
+  padding: 8px 0;
+  border-top: 1px solid var(--edge);
+}
+
+.changes > li:first-child {
+  border-top: 0;
+}
+
+.change-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 13px;
+}
+
+.change-head time {
+  color: var(--faint);
+  font-family: var(--mono);
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+.change-head > span:nth-child(2) {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.change-actions {
+  display: flex;
+  gap: 4px;
+  align-items: center;
+}
+
+.change-actions .close {
+  width: 26px;
+  height: 26px;
+}
+
+.comparison {
+  margin-top: 10px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  border: 1px solid var(--edge);
+  background: rgba(255, 255, 255, 0.03);
+}
+
+.cmp-tiles {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 6px;
+  margin: 8px 0 10px;
+}
+
+.cmp-tile {
+  padding: 8px;
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.04);
+}
+
+.cmp-tile span {
+  display: block;
+  color: var(--muted);
+  font-size: 10px;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.cmp-tile b {
+  display: block;
+  margin: 4px 0 2px;
+  font-family: var(--mono);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.delta {
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.delta.better {
+  color: var(--good);
+}
+
+.delta.worse {
+  color: var(--poor);
+}
+
+.delta.same {
+  color: var(--faint);
+}
+
 /* ---------- Announced change ---------- */
 
 .pending-chip {

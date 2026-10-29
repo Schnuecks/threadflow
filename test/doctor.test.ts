@@ -160,3 +160,52 @@ test("channel switch: announced change as a note, the switch itself as an event"
   assert.deepEqual(h.events(0).map((e) => `${e.type}:${e.detail}`), ["channel:25>26"]);
   h.close();
 });
+
+test("history: link series per device, markers and a before/after comparison", () => {
+  const h = new History(undefined);
+  const withFer = (fer: number): Graph => ({
+    ...graph,
+    links: graph.links.map((l) => (l.source === "B" && l.target === "C" ? { ...l, frameErrorRate: fer, rssi: -60 } : l)),
+  });
+  // three snapshots with 30 % errors on B–C, then a change, then three with 5 %
+  for (const at of [1_000, 2_000, 3_000]) h.record(withFer(0.3), undefined, at, true);
+  const m = h.addMarker("ZBT-2 versetzt", 3_500);
+  for (const at of [4_000, 5_000, 6_000]) h.record(withFer(0.05), undefined, at, true);
+
+  const d = h.deviceHistory("C", 0);
+  assert.equal(d.series.length, 6);
+  assert.deepEqual(d.links.B.map((p) => p.fer), [0.3, 0.3, 0.3, 0.05, 0.05, 0.05]);
+  assert.equal(d.series[0].fer, 0.3);
+
+  assert.deepEqual(h.markers().map((x) => x.label), ["ZBT-2 versetzt"]);
+  const c = h.compare(m.at, 10_000, 7_000);
+  assert.equal(c.mesh.samplesBefore, 3);
+  assert.equal(c.mesh.samplesAfter, 3);
+  const dc = c.devices.find((x) => x.id === "C")!;
+  assert.ok(Math.abs(dc.before - 0.3) < 1e-9 && Math.abs(dc.after - 0.05) < 1e-9);
+  // most improved first
+  assert.equal(c.devices[0].id === "C" || c.devices[0].id === "B", true);
+
+  assert.equal(h.deleteMarker(m.id), true);
+  assert.deepEqual(h.markers(), []);
+  h.close();
+});
+
+test("history: network-wide events become markers on their own", () => {
+  const h = new History(undefined);
+  const net = (channel: number) => ({ omrPrefixes: [], partitions: [], dataset: { channel } });
+  h.record(graph, net(25), 1_000);
+  h.record(graph, net(26), 2_000);
+  assert.deepEqual(h.markers().map((x) => [x.label, x.auto]), [["channel:25>26", true]]);
+  h.close();
+});
+
+test("history: a graph without diagnostics does not report devices as gone and back", () => {
+  const h = new History(undefined);
+  h.record(graph, undefined, 1_000);
+  const partial: Graph = { ...graph, networks: [], nodes: graph.nodes.filter((n) => n.kind === "matter"), links: [] };
+  h.record(partial, undefined, 2_000);
+  h.record(graph, undefined, 3_000);
+  assert.deepEqual(h.events(0).filter((e) => e.type === "left" || e.type === "joined"), []);
+  h.close();
+});

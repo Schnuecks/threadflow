@@ -4,7 +4,8 @@ import SpriteText from "three-spritetext";
 import { forceX, forceY, forceZ } from "d3-force-3d";
 import { renderSVG } from "uqr";
 import { adviceFor } from "./doctor-texts.ts";
-import type { ActionRecord, CommissioningWindow, Finding, HealthReport, FabricInfo, NetworkInfo, ParsedCode, Graph, GraphLink, GraphNode, Role, SourceStatus } from "../src/shared/graph.ts";
+import { lineChart, sparkline } from "./charts.ts";
+import type { ActionRecord, CommissioningWindow, Comparison, DeviceHistory, Finding, HealthReport, Marker, FabricInfo, NetworkInfo, ParsedCode, Graph, GraphLink, GraphNode, Role, SourceStatus } from "../src/shared/graph.ts";
 import "@fontsource-variable/inter";
 import "@fontsource-variable/space-grotesk";
 import "@fontsource-variable/jetbrains-mono";
@@ -481,6 +482,11 @@ let networkView: { loading?: boolean; error?: string; info?: NetworkInfo } | und
 /** The diagnosis is open in the side panel */
 let healthView = false;
 let health: HealthReport | undefined;
+let markers: Marker[] = [];
+/** Device histories, fetched when a device panel opens */
+const historyCache = new Map<string, { at: number; data: DeviceHistory }>();
+/** Comparisons opened in the diagnosis, per marker id */
+const comparisons = new Map<number, Comparison | "loading" | { error: string }>();
 /** Fabric lists loaded on request, per Matter node id */
 const fabricsByNode = new Map<number, { loading?: boolean; error?: string; list?: FabricInfo[] }>();
 
@@ -726,6 +732,8 @@ function renderPanel() {
       ${(n as any).fx != null ? `<button class="btn" id="unpin">${icons.pin}${t.unpin}</button>` : ""}
     </div>
     ${deviceSection(n)}
+    <h3>${t.history24}</h3>
+    <div class="charts" id="charts"></div>
     <h3>${t.links} (${links.length})</h3>
     <ul class="rows">${links
       .map(({ other, l, qin, qout }) => {
@@ -735,7 +743,7 @@ function renderPanel() {
           l.rssi != null ? `${l.rssi} dBm` : "",
           l.frameErrorRate ? `${Math.round(l.frameErrorRate * 100)} % ${t.fer}` : "",
         ].filter(Boolean);
-        return `<li class="link" data-id="${esc(other)}"><span class="name"><span class="dot" style="background:${l.type === "child" ? C.child : qualityColor(q)}"></span>${esc(nodesById.get(other)?.name ?? other)}</span><span class="val small">${bars(l.rssi, q)}${esc(parts.join(" · "))}</span></li>`;
+        return `<li class="link" data-id="${esc(other)}"><span class="name"><span class="dot" style="background:${l.type === "child" ? C.child : qualityColor(q)}"></span>${esc(nodesById.get(other)?.name ?? other)}</span><span class="val small">${bars(l.rssi, q)}${esc(parts.join(" · "))}${linkSpark(n.id, other)}</span></li>`;
       })
       .join("")}</ul>
     ${
@@ -747,6 +755,7 @@ function renderPanel() {
     }`;
   panel.querySelector(".close")!.addEventListener("click", () => select(undefined));
   panel.querySelector("#unpin")?.addEventListener("click", () => unpin(n));
+  void fillCharts(n);
   panel.querySelector("#focus-btn")?.addEventListener("click", () => setFocus(n.id));
   panel.querySelectorAll<HTMLButtonElement>("button[data-action]").forEach((b) =>
     b.addEventListener("click", () => askAction(n, b.dataset.action as ActionName)),
@@ -1017,6 +1026,157 @@ addEventListener("keydown", (e) => {
   }
 });
 
+// ---------- History and comparisons ----------
+
+const markerLabel = (m: Marker) => {
+  if (!m.auto) return m.label;
+  const [type, detail = ""] = m.label.split(":");
+  return t.autoMarker(type, detail.replace(">", " → "));
+};
+
+/** Frame error trend of one link, from the device history if it is loaded */
+function linkSpark(id: string, other: string) {
+  const h = historyCache.get(id)?.data.links[other];
+  return h ? sparkline(h.slice(-48).map((p) => p.fer), C.thread) : "";
+}
+
+async function fillCharts(n: N) {
+  const box = document.getElementById("charts");
+  if (!box) return;
+  const cached = historyCache.get(n.id);
+  const draw = (data: DeviceHistory) => {
+    const el = document.getElementById("charts");
+    if (!el || selected !== n.id) return;
+    const to = Date.now();
+    // the axis starts with the first value when there is less than a day of history
+    const first = data.series[0]?.at ?? to;
+    const from = Math.max(to - 24 * 3600_000, first - 5 * 60_000);
+    const ms = markers.map((m) => ({ at: m.at, label: markerLabel(m) }));
+    const opts = { from, to, markers: ms, locale: lang };
+    const series = data.series;
+    if (series.filter((p) => p.fer != null || p.traffic != null).length < 2) {
+      el.innerHTML = `<div class="muted small" style="margin-bottom:18px">${t.noHistory}</div>`;
+      return;
+    }
+    const pct = (v: number) => `${(v * 100).toFixed(v < 0.1 ? 1 : 0)} %`;
+    el.replaceChildren(
+      lineChart(series.map((p) => ({ at: p.at, v: p.fer })), { ...opts, title: t.chartFer, format: pct, color: C.matter, min: 0, minSpan: 0.1 }),
+      lineChart(series.map((p) => ({ at: p.at, v: p.rssi })), { ...opts, title: t.chartRssi, format: (v) => `${Math.round(v)} dBm`, color: C.thread, minSpan: 10 }),
+      ...(series.some((p) => p.traffic != null)
+        ? [lineChart(series.map((p) => ({ at: p.at, v: p.traffic })), { ...opts, title: t.chartTraffic, format: (v) => t.perMinute(v), color: C.border_router, min: 0, minSpan: 5 })]
+        : []),
+    );
+  };
+  if (cached) draw(cached.data);
+  else box.innerHTML = `<div class="spinner small-spinner"></div>`;
+  if (cached && Date.now() - cached.at < 60_000) return;
+  try {
+    const res = await fetch(`api/history/device/${encodeURIComponent(n.id)}?hours=24`);
+    if (!res.ok) return;
+    const data = (await res.json()) as DeviceHistory;
+    historyCache.set(n.id, { at: Date.now(), data });
+    // link sparklines need the history too: redraw the panel once
+    if (!cached && selected === n.id) renderPanel();
+    else draw(data);
+  } catch {
+    // keep what is shown
+  }
+}
+
+function askMarker() {
+  dialog.innerHTML = `
+    <form method="dialog">
+      <h2>${t.markTitle}</h2>
+      <p>${t.markText}</p>
+      <input name="label" maxlength="80" required autocomplete="off" placeholder="${esc(t.markPlaceholder)}" />
+      <div class="buttons">
+        <button class="btn" value="cancel" formnovalidate>${t.cancel}</button>
+        <button class="btn primary" value="ok">${icons.flag}${t.markSave}</button>
+      </div>
+    </form>`;
+  const input = dialog.querySelector("input")!;
+  dialog.onclose = async () => {
+    if (dialog.returnValue !== "ok" || !input.value.trim()) return;
+    const res = await fetch("api/markers", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ label: input.value.trim() }) });
+    toast(res.ok ? `${t.markSave}: ${input.value.trim()}` : t.failed, res.ok);
+  };
+  dialog.returnValue = "";
+  dialog.showModal();
+  input.focus();
+}
+
+const markBtn = document.getElementById("mark") as HTMLButtonElement;
+markBtn.innerHTML = `${icons.flag}<span>${t.mark}</span>`;
+markBtn.title = t.mark;
+markBtn.addEventListener("click", askMarker);
+
+/** The "Changes" section of the diagnosis: markers with their before/after comparison */
+function changesSection() {
+  if (!markers.length) return `<h3 style="margin-top:20px">${t.changesTitle}</h3><div class="muted small" style="margin-bottom:18px">${t.noChanges}</div>`;
+  return `<h3 style="margin-top:20px">${t.changesTitle}</h3><ul class="changes">${markers
+    .slice(0, 12)
+    .map((m) => {
+      const c = comparisons.get(m.id);
+      return `<li>
+        <div class="change-head"><time>${esc(new Date(m.at).toLocaleString(lang, { weekday: "short", hour: "2-digit", minute: "2-digit" }))}</time>
+          <span class="${m.auto ? "muted" : ""}">${esc(markerLabel(m))}</span>
+          <span class="change-actions">
+            <button class="btn small" data-compare="${m.id}">${t.compareBtn}</button>
+            ${m.auto ? "" : `<button class="close" data-unmark="${m.id}" title="${t.remove}" aria-label="${t.remove}">${icons.close}</button>`}
+          </span></div>
+        ${c ? comparisonView(c) : ""}
+      </li>`;
+    })
+    .join("")}</ul>`;
+}
+
+function comparisonView(c: Comparison | "loading" | { error: string }) {
+  if (c === "loading") return `<div class="spinner small-spinner"></div>`;
+  if ("error" in c) return `<div class="note err small">${esc(c.error)}</div>`;
+  const h = Math.round(c.windowMs / 3600_000);
+  const m = c.mesh;
+  if (!m.samplesBefore) return `<div class="note small">${t.noBefore}</div>`;
+  if (m.samplesAfter < 2) return `<div class="note small">${t.tooEarly}</div>`;
+  const pct = (v?: number) => (v == null ? "–" : `${(v * 100).toFixed(1)} %`);
+  // lower is better for all three measures
+  const delta = (b: number | undefined, a: number | undefined, isPct: boolean) => {
+    if (b == null || a == null) return "";
+    const d = a - b;
+    if (Math.abs(d) < (isPct ? 0.002 : 0.5)) return `<span class="delta same">±0</span>`;
+    const txt = isPct ? `${d > 0 ? "+" : "−"}${Math.abs(d * 100).toFixed(1)} pp` : `${d > 0 ? "+" : "−"}${Math.abs(d)}`;
+    return `<span class="delta ${d < 0 ? "better" : "worse"}">${d < 0 ? "▼" : "▲"} ${txt}</span>`;
+  };
+  const tile = (label: string, b: string, a: string, d: string) => `<div class="cmp-tile"><span>${label}</span><b>${b} → ${a}</b>${d}</div>`;
+  const name = (id: string) => esc(nodesById.get(id)?.name ?? id);
+  const better = c.devices.filter((x) => x.after < x.before - 0.02).slice(0, 4);
+  const worse = c.devices.filter((x) => x.after > x.before + 0.02).slice(-3).reverse();
+  const row = (x: { id: string; before: number; after: number }) =>
+    `<li data-id="${esc(x.id)}"><span class="name">${name(x.id)}</span><span class="val">${pct(x.before)} → ${pct(x.after)}</span></li>`;
+  return `<div class="comparison">
+    <div class="muted small">${t.compareWindow(h)}</div>
+    <div class="cmp-tiles">
+      ${tile(t.meshFer, pct(m.ferBefore), pct(m.ferAfter), delta(m.ferBefore, m.ferAfter, true))}
+      ${tile(t.outages, String(m.offlineBefore), String(m.offlineAfter), delta(m.offlineBefore, m.offlineAfter, false))}
+      ${tile(t.restartsW, String(m.restartsBefore), String(m.restartsAfter), delta(m.restartsBefore, m.restartsAfter, false))}
+    </div>
+    ${better.length ? `<div class="small muted">${t.improved}</div><ul class="rows">${better.map(row).join("")}</ul>` : ""}
+    ${worse.length ? `<div class="small muted">${t.worsened}</div><ul class="rows">${worse.map(row).join("")}</ul>` : ""}
+  </div>`;
+}
+
+async function loadComparison(id: number) {
+  comparisons.set(id, "loading");
+  renderPanel();
+  try {
+    const res = await fetch(`api/compare/${id}?hours=3`);
+    const body = await res.json();
+    comparisons.set(id, res.ok ? body : { error: body.error ?? t.failed });
+  } catch (e) {
+    comparisons.set(id, { error: (e as Error).message });
+  }
+  renderPanel();
+}
+
 // ---------- Announced changes ----------
 
 const pendingChip = document.getElementById("pending")!;
@@ -1139,6 +1299,7 @@ function renderHealth(panel: HTMLElement) {
       ${h.persistent ? "" : `<div class="note warn small">${t.notPersistent}</div>`}
       <h3>${t.findings_} (${h.findings.length})</h3>
       ${h.findings.length ? h.findings.map(findingCard).join("") : `<div class="note ok">${t.allGood}</div>`}
+      ${changesSection()}
       <h3 style="margin-top:20px">${t.eventsTitle}</h3>
       ${
         ev.length
@@ -1165,6 +1326,23 @@ function renderHealth(panel: HTMLElement) {
       if (nodesById.has(id)) select(id, true);
     }),
   );
+  panel.querySelectorAll<HTMLButtonElement>("button[data-compare]").forEach((b) =>
+    b.addEventListener("click", () => {
+      const id = Number(b.dataset.compare);
+      if (comparisons.has(id)) {
+        comparisons.delete(id);
+        renderPanel();
+      } else void loadComparison(id);
+    }),
+  );
+  panel.querySelectorAll<HTMLButtonElement>("button[data-unmark]").forEach((b) =>
+    b.addEventListener("click", async () => {
+      await fetch(`api/markers/${b.dataset.unmark}`, { method: "DELETE", headers: { "Content-Type": "application/json" } });
+    }),
+  );
+  panel.querySelectorAll<HTMLElement>(".comparison li[data-id]").forEach((el) =>
+    el.addEventListener("click", () => nodesById.has(el.dataset.id!) && select(el.dataset.id!, true)),
+  );
   panel.querySelectorAll<HTMLButtonElement>("button[data-show]").forEach((b) =>
     b.addEventListener("click", () => {
       const f = h!.findings[Number(b.dataset.show)];
@@ -1178,7 +1356,7 @@ function renderHealth(panel: HTMLElement) {
 
 // Problem markers in the mesh: warning rings around affected devices, flickering links
 const markerGeo = new THREE.TorusGeometry(1, 0.06, 6, 48);
-const markers = new Map<string, THREE.Mesh>();
+const problemMarkers = new Map<string, THREE.Mesh>();
 const problemLinks = new Map<string, THREE.Color>();
 
 function updateMarkers() {
@@ -1191,15 +1369,15 @@ function updateMarkers() {
     for (const id of f.nodes) if (sev.get(id) !== "critical") sev.set(id, f.severity);
     for (const [a, b] of f.links ?? []) problemLinks.set(`${a}|${b}`, new THREE.Color(f.severity === "critical" ? C.poor : C.fair));
   }
-  for (const [id, m] of markers)
+  for (const [id, m] of problemMarkers)
     if (!sev.has(id) || m.parent !== nodesById.get(id)?.__obj) {
       m.parent?.remove(m);
       (m.material as THREE.Material).dispose();
-      markers.delete(id);
+      problemMarkers.delete(id);
     }
   for (const [id, s] of sev) {
     const n = nodesById.get(id);
-    if (!n?.__obj || markers.has(id)) continue;
+    if (!n?.__obj || problemMarkers.has(id)) continue;
     const size = SIZE[n.role] * (n.kind === "border_router" ? 1.35 : 1);
     const m = new THREE.Mesh(
       markerGeo,
@@ -1208,12 +1386,12 @@ function updateMarkers() {
     m.userData = { base: size * 2.6 };
     m.rotation.x = Math.PI / 2;
     n.__obj.add(m);
-    markers.set(id, m);
+    problemMarkers.set(id, m);
   }
 }
 
 animate((t) => {
-  for (const m of markers.values()) {
+  for (const m of problemMarkers.values()) {
     const p = (t * 0.8) % 1;
     m.scale.setScalar(m.userData.base * (1 + p * 0.9));
     (m.material as THREE.MeshBasicMaterial).opacity = 0.9 * (1 - p);
@@ -1519,6 +1697,11 @@ events.addEventListener("actions", (e) => {
   renderPanel();
 });
 events.addEventListener("action", (e) => onAction(JSON.parse((e as MessageEvent).data)));
+events.addEventListener("markers", (e) => {
+  markers = JSON.parse((e as MessageEvent).data);
+  for (const id of comparisons.keys()) if (!markers.some((m) => m.id === id)) comparisons.delete(id);
+  renderPanel();
+});
 events.addEventListener("health", (e) => {
   health = JSON.parse((e as MessageEvent).data);
   renderHealthButton();

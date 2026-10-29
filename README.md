@@ -11,6 +11,7 @@
 - **The mesh in layers:** border routers on top, the router backbone in the middle, end devices and sleepy sensors below
 - **Link quality at a glance:** green, amber and red links from the Thread route tables, with the signal strength (dBm) and frame error rate the Matter devices report
 - **Every device:** role, extended address, RLOC16, Matter node, vendor and error counters in the side panel
+- **Before and after:** charts of frame errors, signal and data flow for every device and link; mark a change ("moved the border router") and ThreadFlow compares the mesh before and after it. Channel and prefix changes are marked by themselves.
 - **Data flow:** particles on busy links run faster and denser, scaled to the busiest link of your mesh, from the routers' packet counters (Thread counts per device, so a link shows the rate of its quieter end)
 - **Focus:** double-click a device (or *Focus* in its panel) to hide everything more than 1, 2 or 3 hops away
 - **The weakest links** of the whole network in one list

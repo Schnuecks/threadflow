@@ -219,3 +219,42 @@ export interface HealthReport {
   pending?: NetworkInfo["pending"];
   builtAt: number;
 }
+
+export interface Marker {
+  id: number;
+  at: number;
+  label: string;
+  /** Set by ThreadFlow itself for network-wide events */
+  auto: boolean;
+}
+
+export interface SeriesPoint {
+  at: number;
+  fer?: number;
+  rssi?: number;
+  traffic?: number;
+  available?: boolean;
+}
+
+export interface DeviceHistory {
+  series: SeriesPoint[];
+  /** Per neighbour: frame error rate and RSSI of that link over time */
+  links: Record<string, SeriesPoint[]>;
+}
+
+export interface Comparison {
+  at: number;
+  windowMs: number;
+  mesh: {
+    ferBefore?: number;
+    ferAfter?: number;
+    samplesBefore: number;
+    samplesAfter: number;
+    offlineBefore: number;
+    offlineAfter: number;
+    restartsBefore: number;
+    restartsAfter: number;
+  };
+  /** Mean frame error rate of each device's links before and after, most improved first */
+  devices: { id: string; before: number; after: number }[];
+}

@@ -44,7 +44,7 @@ const RETRY_AFTER = 60_000;
 export const routerCount = (nets: DiagNetwork[]) =>
   nets.reduce((n, net) => n + (net.nodes ?? []).filter((r) => (r.rloc16 & 0x1ff) === 0).length, 0);
 
-type Listener = (type: "graph" | "status" | "action" | "health", data: unknown) => void;
+type Listener = (type: "graph" | "status" | "action" | "health" | "markers", data: unknown) => void;
 
 export class Collector {
   graph: Graph = { networks: [], nodes: [], links: [], builtAt: 0 };
@@ -137,7 +137,7 @@ export class Collector {
     this.matter?.close();
   }
 
-  emit(type: "graph" | "status" | "action" | "health", data: unknown) {
+  emit(type: "graph" | "status" | "action" | "health" | "markers", data: unknown) {
     for (const fn of this.listeners) fn(type, data);
   }
 
@@ -343,6 +343,9 @@ export class Collector {
       // radio takes a minute or more
       if (radio && !this.diagnostics.length) {
         this.diagnostics = await this.readDiagnostics(matter, false);
+        // without the addresses Matter routers cannot be matched to their entry in the diagnostics,
+        // they would show up as anonymous routers plus separate devices for a minute
+        await this.readAddresses(matter);
         await this.findBorderRouter();
         this.scheduleRebuild();
       }
@@ -392,6 +395,22 @@ export class Collector {
   }
 
   /** Neighbor tables and addresses of the Thread devices that are awake */
+  /** IPv6 addresses of all Thread devices from the Matter server's cache: no radio traffic */
+  private async readAddresses(matter: MatterClient) {
+    await Promise.all(
+      [...this.nodes.values()]
+        .filter((n) => isThreadNode(n) && n.available)
+        .map(async (n) => {
+          try {
+            const ips = await matter.command<string[]>("get_node_ip_addresses", { node_id: n.node_id, prefer_cache: true }, 10_000);
+            if (Array.isArray(ips)) this.addresses.set(n.node_id, ips);
+          } catch {
+            // the full read later retries
+          }
+        }),
+    );
+  }
+
   private async readNodes(matter: MatterClient) {
     for (const n of this.nodes.values()) {
       if (!isThreadNode(n) || !n.available) continue;

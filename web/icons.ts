@@ -16,6 +16,7 @@ export const icons = {
   link: svg(`<path d="M9 15l6-6"/><path d="M11 6.5l1.2-1.2a4 4 0 0 1 5.6 5.6L16.5 12M13 17.5l-1.2 1.2a4 4 0 0 1-5.6-5.6L7.5 12"/>`),
   alert: svg(`<path d="M12 3l9.5 17h-19z"/><path d="M12 10v4M12 17h.01"/>`),
   refresh: svg(`<path d="M20 11a8 8 0 0 0-14.6-4.4L4 8M4 4v4h4M4 13a8 8 0 0 0 14.6 4.4L20 16M20 20v-4h-4"/>`),
+  flag: svg(`<path d="M5 21V4M5 4h11l-2 4 2 4H5"/>`),
   pin: svg(`<path d="M12 21v-6M8 4h8l-1 6 3 3H6l3-3z"/>`),
 };
 
