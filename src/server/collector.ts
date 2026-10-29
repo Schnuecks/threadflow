@@ -338,6 +338,13 @@ export class Collector {
       this.borderRouters = await matter.command<BorderRouter[]>("get_thread_border_routers").catch(() => this.borderRouters);
       const radio = Date.now() - this.lastRadio >= this.opts.diagRefresh;
       const before = routerCount(this.diagnostics);
+      // First start: show what the Matter server has cached right away; the fresh query over the
+      // radio takes a minute or more
+      if (radio && !this.diagnostics.length) {
+        this.diagnostics = await this.readDiagnostics(matter, false);
+        await this.findBorderRouter();
+        this.scheduleRebuild();
+      }
       this.diagnostics = await this.readDiagnostics(matter, radio);
       if (radio) {
         await this.readNodes(matter);
