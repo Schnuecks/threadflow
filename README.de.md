@@ -1,25 +1,57 @@
+<p align="center"><img src="docs/logo.svg" width="96" alt="ThreadFlow"></p>
+
 # ThreadFlow
 
-**Dein Thread-Netz in 3D.** ThreadFlow zeigt alle Router, Border Router und Endgeräte deines Thread-Netzes als lebendigen 3D-Graphen: wer wen hört, wie gut, und welche Verbindungen schwach sind.
+[English](README.md) · **Deutsch**
 
-[English](README.md)
+<p align="center">
+  <img src="https://img.shields.io/badge/Node.js-26-5FA04E?logo=nodedotjs&logoColor=white" alt="Node.js 26">
+  <a href="https://github.com/Schnuecks/threadflow/pkgs/container/threadflow"><img src="https://img.shields.io/badge/Docker-ready-2496ED?logo=docker&logoColor=white" alt="Docker ready"></a>
+  <img src="https://img.shields.io/badge/platform-amd64-E4572E" alt="Platform amd64">
+  <img src="https://img.shields.io/badge/Matter-matter.js%20server-8B7BFF" alt="Matter: matter.js server">
+  <a href="https://github.com/Schnuecks/threadflow/actions/workflows/ci.yml"><img src="https://github.com/Schnuecks/threadflow/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-AGPL--3.0-4C9A2A" alt="License AGPL-3.0"></a>
+  <img src="https://img.shields.io/badge/maintained-yes-4C9A2A" alt="Maintained">
+</p>
 
-## Was du siehst
+**Dein Thread-Netz in 3D – und was damit los ist.** ThreadFlow zeigt alle Router, Border Router und Endgeräte deines Thread-Netzes als lebendigen 3D-Graphen: wer wen hört, wie gut, wo Daten fließen. Und es sagt dir verständlich, was nicht stimmt und was du dagegen tun kannst.
 
+![Das Netz in 3D](docs/screenshots/mesh.png)
+
+## Funktionen
+
+### Das Netz sehen
+
+- **Live-3D-Graph in Ebenen:** Border Router oben, das Router-Rückgrat in der Mitte, Endgeräte und schlafende Sensoren unten. Änderungen erscheinen sofort.
+- **Verbindungsqualität auf einen Blick:** grüne, gelbe und rote Verbindungen aus den Thread-Routentabellen, mit Signalstärke (dBm) und Fehlerrate aus den Nachbartabellen der Geräte
+- **Datenfluss:** Partikel auf viel genutzten Verbindungen laufen schneller und dichter, berechnet aus den Paketzählern der Router
+- **Explosion** (oder `E`) sprengt das Netz auseinander, sodass jede einzelne Verbindung zu sehen ist; **Fokus** (Doppelklick) blendet alles aus, was mehr als 1, 2 oder 3 Sprünge entfernt ist; verschobene Geräte bleiben, wo du sie ablegst
+- **Das ganze Netz:** Kanal, PAN-IDs, Mesh-Local-Präfix (nie die Schlüssel), Partitionen, OMR-Präfixe, alle Border Router und andere Thread-Netze in der Nähe
+- **Spektrum:** wie verrauscht jeder Thread-Kanal ist, gemessen mit dem Funkmodul deines Border Routers, und ob ein anderer Kanal deutlich ruhiger wäre
+- **Namen aus Home Assistant:** die Namen und Räume, die du dort vergeben hast, statt der Werksnamen
+
+### Verstehen, was los ist
+
+- **Eine Diagnose, die erklärt:** Geräte, die ständig neu starten, Funkstörungen (guter Pegel, viele verlorene Pakete), Geräte, die mit allen Nachbarn Pakete verlieren, Router als Nadelöhr, nur ein Border Router, ein gespaltenes Netz, wechselnde OMR-Präfixe, Überlappung mit WLAN-Kanälen, schwache Elternrouter, hängende Matter-Sitzungen, doppelte Namen, veraltete Firmware, volle Controller-Plätze und mehr. Jeder Befund sagt, was er bedeutet und was zu tun ist, und die betroffenen Geräte pulsieren im Netz.
+- **Ein fairer Gesundheitswert:** Ein einzelnes Gerät kostet nur begrenzt Punkte, damit eine kaputte Lampe nicht wie ein kaputtes Netz aussieht. Markiere ein Gerät als **bekanntes Problem** („wird ersetzt“), dann zählt es nicht mehr; **bestätige** die Diagnose nach einem unruhigen Tag, um neu zu zählen.
+- **Vorher und nachher:** Verläufe von Fehlerrate, Signal und Datenfluss für jedes Gerät und jede Verbindung. Markiere eine Änderung („Border Router umgestellt“), und ThreadFlow vergleicht das Netz davor und danach; Kanal- und Präfixwechsel markiert es selbst.
 - **Hängende Geräte:** Sagt das Thread-Netz, dass ein Gerät funkt, Matter aber keine Antwort bekommt – die typische hängende Sitzung nach einem Stromausfall –, meldet ThreadFlow das und verbindet es per Klick neu, oder von selbst
-- **Diagnose, die erklärt:** ThreadFlow prüft das Netz als Ganzes und über die Zeit – Geräte, die ständig neu starten, Funkstörungen (guter Pegel, viele verlorene Pakete), Geräte, die mit allen Nachbarn Pakete verlieren, Router als Nadelöhr, nur ein Border Router, Netzspaltung, wechselnde OMR-Präfixe, Überlappung mit WLAN-Kanälen, schwache Elternrouter, doppelte Namen, veraltete Firmware, volle Controller-Plätze und mehr. Jeder Befund sagt, was er bedeutet und was zu tun ist, und die betroffenen Geräte pulsieren im Netz. Ein Gesundheitswert fasst alles zusammen; ein einzelnes Gerät kann nur begrenzt Punkte kosten, damit eine kaputte Lampe nicht wie ein kaputtes Netz aussieht. Ein Gerät, um das du dich schon kümmerst (etwa weil es ersetzt wird), lässt sich als bekanntes Problem markieren, und nach einem unruhigen Tag lässt sich die Diagnose bestätigen, um neu zu zählen.
-- **Zum Staunen gebaut:** leuchtende Geräte und Verbindungen, ein Sternenfeld, holografische Ringe für die Ebenen und ein Knopf *Auseinander* (oder `E`), der das Netz auseinandersprengt, damit jede einzelne Verbindung sichtbar wird. Die Effekte lassen sich für langsame Geräte abschalten; gezogene Geräte bleiben, wo du sie loslässt
-- **Das Netz in Ebenen:** Border Router oben, das Router-Rückgrat in der Mitte, Endgeräte und schlafende Sensoren unten
-- **Linkqualität auf einen Blick:** grüne, gelbe und rote Verbindungen aus den Thread-Routingtabellen, dazu Signalstärke (dBm) und Fehlerrate, die die Matter-Geräte melden
-- **Jedes Gerät:** Rolle, erweiterte Adresse, RLOC16, Matter-Knoten, Hersteller und Fehlerzähler im Seitenfeld
-- **Vorher und nachher:** Kurven für Fehlerquote, Signal und Datenfluss zu jedem Gerät und jeder Verbindung; markiere eine Änderung („Border Router versetzt“), und ThreadFlow vergleicht das Netz davor und danach. Kanal- und Präfixwechsel werden von selbst markiert.
-- **Datenfluss:** Auf belebten Verbindungen laufen die Partikel schneller und dichter, gemessen an der aktivsten Verbindung deines Netzes, berechnet aus den Paketzählern der Router (Thread zählt pro Gerät, deshalb zeigt eine Verbindung die Rate ihres ruhigeren Endes)
-- **Fokus:** Doppelklick auf ein Gerät (oder *Fokus* im Seitenfeld) blendet alles aus, was mehr als 1, 2 oder 3 Funksprünge entfernt ist
-- **Die schwächsten Verbindungen** des ganzen Netzes in einer Liste
-- **Geräte-Aktionen:** Gerät identifizieren (es blinkt oder piept), den im Gerät gespeicherten Namen setzen, neu interviewen, anpingen. Sehen, welche Controller (Fabrics) ein Gerät steuern, es per Code und QR-Code mit einem weiteren Controller teilen oder einen Controller entfernen. Den Fabric des Matter-Servers selbst kann man nicht entfernen, und beim Entfernen muss man den Gerätenamen eintippen. Jede Aktion fragt vorher nach und erscheint im Verlauf des Geräts.
-- **Live:** Änderungen erscheinen sofort
-- **Das ganze Netz:** Ein Klick auf den Netznamen zeigt Kanal, PAN-IDs und Mesh-Local-Präfix (nie die Schlüssel), Zahl der Router, Partitionen, OMR-Präfixe, alle Border Router und andere Thread-Netze in der Nähe, mit verständlichen Hinweisen, etwa wenn das Netz zerfallen ist
+
+### Geräte verwalten
+
+- Gerät **identifizieren** (es blinkt oder piept), **umbenennen**, **neu abfragen** oder **anpingen**
+- **Controller (Fabrics):** sehen, zu welchen Controllern ein Gerät gehört, es per Kopplungscode und QR-Code mit einem weiteren teilen oder einen entfernen. Die Fabric des Matter-Servers selbst lässt sich nicht entfernen, und beim Entfernen musst du den Gerätenamen eintippen.
 - **Geräte koppeln:** Kopplungscode eintippen oder einfügen, oder den QR-Code mit der Kamera scannen. ThreadFlow prüft den Code vorher, sagt dir, was nötig ist (Tastendruck, Hersteller-App, Bluetooth), gibt dem Matter-Server bei Bedarf die Thread-Zugangsdaten vom Border Router und benennt das Gerät gleich.
+- Jede Aktion fragt vorher nach und erscheint im Verlauf des Geräts
+
+### Auf dem Laufenden bleiben
+
+- **Home Assistant:** Gesundheitswert, Fehlerrate, Router, Geräte, Warnungen und ein Problem-Sensor per MQTT-Discovery
+- **Benachrichtigungen** per Pushover, ntfy oder Webhook – wenn ein Problem anhält, und noch einmal, wenn es behoben ist
+
+| Diagnose | Ein Gerät |
+| --- | --- |
+| ![Diagnose mit Befunden und Ratschlägen](docs/screenshots/diagnosis.png) | ![Gerätepanel mit Aktionen und Verbindungen](docs/screenshots/device.png) |
 
 ## Voraussetzungen
 
@@ -105,8 +137,16 @@ npm run check  # Typprüfung
 
 Node 26 führt die TypeScript-Quellen des Servers direkt aus.
 
+## Feedback
+
+Fehlermeldungen und Ideen sind als [GitHub-Issues](https://github.com/Schnuecks/threadflow/issues) willkommen.
+
 ## Lizenz
 
-[AGPL-3.0](LICENSE)
+Copyright (C) 2026 Schnuecks
+
+ThreadFlow ist freie Software unter der [GNU Affero General Public License, Version 3](LICENSE) (AGPL-3.0). Du darfst es nutzen, verändern und weitergeben. Wenn du eine veränderte Fassung weitergibst oder anderen über ein Netzwerk anbietest, musst du ihnen den Quellcode deiner Fassung unter derselben Lizenz zugänglich machen. Das Programm kommt ohne jede Gewährleistung.
+
+Der Client enthält [three.js](https://threejs.org) und [3d-force-graph](https://github.com/vasturiano/3d-force-graph) (MIT) sowie die Schriften Inter und JetBrains Mono (SIL Open Font License). ThreadFlow liefert sie selbst aus, die Seite lädt also nichts von fremden Servern.
 
 Wenn dir ThreadFlow hilft, kannst du mir [auf Ko-fi einen Kaffee ausgeben](https://ko-fi.com/schnuecks).

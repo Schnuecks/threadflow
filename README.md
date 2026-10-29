@@ -1,25 +1,57 @@
+<p align="center"><img src="docs/logo.svg" width="96" alt="ThreadFlow"></p>
+
 # ThreadFlow
 
-**Your Thread network in 3D.** ThreadFlow shows every router, border router and end device of your Thread mesh as a live 3D graph: who hears whom, how well, and which links are weak.
+**English** · [Deutsch](README.de.md)
 
-[Deutsch](README.de.md)
+<p align="center">
+  <img src="https://img.shields.io/badge/Node.js-26-5FA04E?logo=nodedotjs&logoColor=white" alt="Node.js 26">
+  <a href="https://github.com/Schnuecks/threadflow/pkgs/container/threadflow"><img src="https://img.shields.io/badge/Docker-ready-2496ED?logo=docker&logoColor=white" alt="Docker ready"></a>
+  <img src="https://img.shields.io/badge/platform-amd64-E4572E" alt="Platform amd64">
+  <img src="https://img.shields.io/badge/Matter-matter.js%20server-8B7BFF" alt="Matter: matter.js server">
+  <a href="https://github.com/Schnuecks/threadflow/actions/workflows/ci.yml"><img src="https://github.com/Schnuecks/threadflow/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-AGPL--3.0-4C9A2A" alt="License AGPL-3.0"></a>
+  <img src="https://img.shields.io/badge/maintained-yes-4C9A2A" alt="Maintained">
+</p>
 
-## What you see
+**Your Thread network in 3D – and what is wrong with it.** ThreadFlow shows every router, border router and end device of your Thread mesh as a live 3D graph: who hears whom, how well, where data flows. Then it tells you, in plain language, what is wrong and what to do about it.
 
+![The mesh in 3D](docs/screenshots/mesh.png)
+
+## Features
+
+### See the mesh
+
+- **Live 3D graph in layers:** border routers on top, the router backbone in the middle, end devices and sleepy sensors below. Changes appear as they happen.
+- **Link quality at a glance:** green, amber and red links from the Thread route tables, with signal strength (dBm) and frame error rate from the devices' neighbour tables
+- **Data flow:** particles on busy links run faster and denser, from the routers' packet counters
+- **Explode** (or `E`) blasts the mesh apart so every single link can be seen; **focus** (double-click) hides everything more than 1, 2 or 3 hops away; dragged devices stay where you drop them
+- **The network as a whole:** channel, PAN IDs, mesh-local prefix (never the keys), partitions, OMR prefixes, all border routers and other Thread networks nearby
+- **Spectrum:** how noisy every Thread channel is, measured by your border router's radio, and whether another channel would be clearly quieter
+- **Names from Home Assistant:** the names and rooms you gave your devices there, instead of factory names
+
+### Understand what is wrong
+
+- **A diagnosis that explains:** restarting devices, interference (good signal, many lost packets), devices that lose frames with every neighbour, bottleneck routers, a single border router, a split mesh, changing OMR prefixes, Wi-Fi channel overlap, weak parents, hung Matter sessions, duplicate names, outdated firmware, full controller slots and more. Every finding says what it means and what to do, and the affected devices pulse in the mesh.
+- **A fair health score:** one device can only cost so much, so a single broken lamp does not look like a broken mesh. Mark a device as a **known problem** ("will be replaced") and it stops counting; **acknowledge** the findings after a busy day to start counting afresh.
+- **Before and after:** charts of frame errors, signal and data flow for every device and link. Mark a change ("moved the border router") and ThreadFlow compares the mesh before and after it; channel and prefix changes are marked by themselves.
 - **Hung devices:** when the Thread mesh says a device is on the radio but Matter gets no answer – the classic hung session after a power cut – ThreadFlow says so and reconnects it with one click, or on its own
-- **Diagnosis that explains:** ThreadFlow checks the mesh as a whole and over time – restarting devices, interference (good signal, many lost packets), devices that lose frames with every neighbour, bottleneck routers, a single border router, splits, changing OMR prefixes, Wi-Fi channel overlap, weak parents, duplicate names, outdated firmware, full controller slots and more. Every finding says what it means and what to do, and the affected devices pulse in the mesh. A health score sums it up; one device can only cost so much, so a single broken lamp does not look like a broken mesh. A device you already know about (say, it will be replaced) can be marked as a known problem, and after a busy day the findings can be acknowledged to start counting afresh.
-- **Built to impress:** glowing devices and links, a starfield, holographic rings for the layers, and an *Explode* button (or `E`) that blasts the mesh apart so every single link can be seen. Effects can be switched off for slower devices; dragged devices stay where you drop them
-- **The mesh in layers:** border routers on top, the router backbone in the middle, end devices and sleepy sensors below
-- **Link quality at a glance:** green, amber and red links from the Thread route tables, with the signal strength (dBm) and frame error rate the Matter devices report
-- **Every device:** role, extended address, RLOC16, Matter node, vendor and error counters in the side panel
-- **Before and after:** charts of frame errors, signal and data flow for every device and link; mark a change ("moved the border router") and ThreadFlow compares the mesh before and after it. Channel and prefix changes are marked by themselves.
-- **Data flow:** particles on busy links run faster and denser, scaled to the busiest link of your mesh, from the routers' packet counters (Thread counts per device, so a link shows the rate of its quieter end)
-- **Focus:** double-click a device (or *Focus* in its panel) to hide everything more than 1, 2 or 3 hops away
-- **The weakest links** of the whole network in one list
-- **Device actions:** identify a device (it blinks or beeps), set the name stored in the device, re-interview it, ping it. See which controllers (fabrics) a device belongs to, share it with another controller via setup code and QR code, or remove a controller. The Matter server's own fabric cannot be removed, and removing one asks you to type the device name. Every action asks first and shows up in the device's history.
-- **Live updates** as devices come and go
-- **The network as a whole:** click the network name for channel, PAN IDs and mesh-local prefix (never the keys), router count, partitions, OMR prefixes, all border routers and other Thread networks nearby, with plain-language findings such as a split mesh
-- **Add devices:** type or paste the setup code, or scan the QR code with the camera. ThreadFlow checks the code first, tells you what it needs (a button press, the vendor's app, Bluetooth), hands the Thread network credentials from the border router to the Matter server when they are missing, and names the device right away.
+
+### Manage devices
+
+- **Identify** a device (it blinks or beeps), **rename** it, **re-interview** or **ping** it
+- **Controllers (fabrics):** see which controllers a device belongs to, share it with another one via setup code and QR code, or remove one. The Matter server's own fabric cannot be removed, and removing one asks you to type the device name.
+- **Add devices:** type or paste the setup code, or scan the QR code with the camera. ThreadFlow checks the code first, tells you what it needs (a button press, the vendor's app, Bluetooth), hands the Thread credentials from the border router to the Matter server when they are missing, and names the device right away.
+- Every action asks first and shows up in the device's history
+
+### Stay informed
+
+- **Home Assistant:** health score, frame error rate, routers, devices, warnings and a problem sensor through MQTT discovery
+- **Notifications** via Pushover, ntfy or a webhook – once a problem has lasted, and again when it is resolved
+
+| Diagnosis | A device |
+| --- | --- |
+| ![Diagnosis with findings and advice](docs/screenshots/diagnosis.png) | ![Device panel with actions and links](docs/screenshots/device.png) |
 
 ## Requirements
 
@@ -105,8 +137,16 @@ npm run check  # type check
 
 Node 26 runs the TypeScript sources of the server directly.
 
+## Feedback
+
+Bug reports and ideas are welcome as [GitHub issues](https://github.com/Schnuecks/threadflow/issues).
+
 ## License
 
-[AGPL-3.0](LICENSE)
+Copyright (C) 2026 Schnuecks
+
+ThreadFlow is free software under the [GNU Affero General Public License, version 3](LICENSE) (AGPL-3.0). You may use, modify and share it. If you distribute a modified version or offer it to others over a network, you must make the source code of your version available to them under the same license. The program is provided without any warranty.
+
+The client bundles [three.js](https://threejs.org) and [3d-force-graph](https://github.com/vasturiano/3d-force-graph) (MIT) and the Inter and JetBrains Mono fonts (SIL Open Font License). ThreadFlow serves them itself, so the page loads nothing from other servers.
 
 If ThreadFlow is useful to you, you can [buy me a coffee on Ko-fi](https://ko-fi.com/schnuecks).
