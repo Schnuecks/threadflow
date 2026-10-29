@@ -273,3 +273,35 @@ test("acknowledging the findings is remembered and can be undone", () => {
   h.acknowledge(undefined);
   assert.equal(h.acknowledgedAt(), undefined);
 });
+
+test("health score: one device costs at most the cap, known problems nothing", async () => {
+  const { healthScore, DEVICE_CAP } = await import("../src/server/doctor.ts");
+  const f = (code: string, severity: "critical" | "warning", nodes: string[], known = false) => ({ code, severity, nodes, known });
+  // a lamp with a critical and two warnings: capped, not 30
+  assert.equal(healthScore([f("restarts", "critical", ["lamp"]), f("parent_changes", "warning", ["lamp"]), f("offline", "warning", ["lamp"])]), 100 - DEVICE_CAP);
+  // problems of the whole mesh count in full
+  assert.equal(healthScore([f("interference", "warning", ["a", "b"]), f("omr_changed", "warning", [])]), 88);
+  // known: free
+  assert.equal(healthScore([f("restarts", "critical", ["lamp"], true)]), 100);
+});
+
+test("findings of devices marked as known are flagged and sorted last", () => {
+  const r = diagnose(input({ restarts: new Map([["lamp1", 12]]), known: new Set(["lamp1"]) }));
+  const restart = r.findings.find((f) => f.code === "restarts");
+  assert.equal(restart?.known, true);
+  assert.equal(r.findings.at(-1)?.known, true);
+  const plain = diagnose(input({ restarts: new Map([["lamp1", 12]]) }));
+  assert.ok(r.score > plain.score);
+});
+
+test("known problems are stored, replaced and expire", () => {
+  const h = new History(undefined);
+  h.setKnown({ id: "matter:54", matterNodeId: 54, reason: "wird ersetzt", at: 1, until: 10_000 });
+  assert.deepEqual(h.known(5_000).map((k) => k.reason), ["wird ersetzt"]);
+  h.setKnown({ id: "matter:54", matterNodeId: 54, reason: "Reklamation", at: 2 });
+  assert.deepEqual(h.known(20_000).map((k) => [k.reason, k.until]), [["Reklamation", undefined]]);
+  h.setKnown({ id: "x", reason: "kurz", at: 1, until: 100 });
+  assert.equal(h.known(200).length, 1);
+  assert.ok(h.clearKnown("matter:54"));
+  assert.equal(h.known().length, 0);
+});

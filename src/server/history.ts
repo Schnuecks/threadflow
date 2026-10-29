@@ -6,7 +6,7 @@
 import { DatabaseSync } from "node:sqlite";
 import fs from "node:fs";
 import path from "node:path";
-import type { Comparison, DeviceHistory, Graph, Marker, NetworkInfo, SeriesPoint } from "../shared/graph.ts";
+import type { Comparison, DeviceHistory, Graph, Marker, NetworkInfo, SeriesPoint, KnownProblem } from "../shared/graph.ts";
 
 export type { Comparison, DeviceHistory, Marker, SeriesPoint };
 
@@ -77,6 +77,7 @@ export class History {
       CREATE INDEX IF NOT EXISTS link_samples_at ON link_samples (at);
       CREATE INDEX IF NOT EXISTS link_samples_a ON link_samples (a, at);
       CREATE INDEX IF NOT EXISTS link_samples_b ON link_samples (b, at);
+      CREATE TABLE IF NOT EXISTS known (id TEXT PRIMARY KEY, matter_node INTEGER, reason TEXT NOT NULL, at INTEGER NOT NULL, until INTEGER);
       CREATE TABLE IF NOT EXISTS markers (id INTEGER PRIMARY KEY AUTOINCREMENT, at INTEGER NOT NULL, label TEXT NOT NULL, auto INTEGER NOT NULL DEFAULT 0);
     `);
     // last known state survives restarts, so a restart of ThreadFlow does not look like an event
@@ -229,6 +230,32 @@ export class History {
       this.db
         .prepare("INSERT INTO state (key, value) VALUES ('acknowledged', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value")
         .run(String(at));
+  }
+
+  // ---------- Known problems ----------
+
+  /** Devices marked as a known problem; expired marks are dropped */
+  known(now = Date.now()): KnownProblem[] {
+    this.db.prepare("DELETE FROM known WHERE until IS NOT NULL AND until <= ?").run(now);
+    return (this.db.prepare("SELECT id, matter_node, reason, at, until FROM known").all() as Record<string, unknown>[]).map((r) => ({
+      id: String(r.id),
+      matterNodeId: r.matter_node == null ? undefined : Number(r.matter_node),
+      reason: String(r.reason),
+      at: Number(r.at),
+      until: r.until == null ? undefined : Number(r.until),
+    }));
+  }
+
+  setKnown(k: KnownProblem) {
+    this.db
+      .prepare(
+        "INSERT INTO known (id, matter_node, reason, at, until) VALUES (?, ?, ?, ?, ?) ON CONFLICT(id) DO UPDATE SET matter_node = excluded.matter_node, reason = excluded.reason, at = excluded.at, until = excluded.until",
+      )
+      .run(k.id, k.matterNodeId ?? null, k.reason.slice(0, 80), k.at, k.until ?? null);
+  }
+
+  clearKnown(id: string) {
+    return Number(this.db.prepare("DELETE FROM known WHERE id = ?").run(id).changes) > 0;
   }
 
   // ---------- Markers ----------

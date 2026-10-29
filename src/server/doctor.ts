@@ -18,6 +18,8 @@ export interface DoctorInput {
   borderRouterApi: boolean;
   /** Noise per channel, when energy scans are collected */
   spectrum?: SpectrumInfo;
+  /** Graph node ids marked as a known problem */
+  known?: Set<string>;
   now?: number;
 }
 
@@ -75,6 +77,21 @@ export function errorProneDevices(graph: Graph): { id: string; bad: GraphLink[];
 }
 
 const WEIGHT: Record<Severity, number> = { critical: 18, warning: 6, info: 1 };
+/** One device costs at most this much, however many findings it has; mesh-wide problems count in full */
+export const DEVICE_CAP = 18;
+
+/** Health score: known problems are free, findings about a single device are capped per device */
+export function healthScore(findings: Finding[]): number {
+  const perDevice = new Map<string, number>();
+  let mesh = 0;
+  for (const f of findings) {
+    if (f.known) continue;
+    if (f.nodes.length === 1) perDevice.set(f.nodes[0], (perDevice.get(f.nodes[0]) ?? 0) + WEIGHT[f.severity]);
+    else mesh += WEIGHT[f.severity];
+  }
+  const devices = [...perDevice.values()].reduce((a, w) => a + Math.min(w, DEVICE_CAP), 0);
+  return Math.max(0, Math.round(100 - mesh - devices));
+}
 
 const isRouter = (n: GraphNode) => n.role === "router" || n.role === "leader";
 const quality = (l: GraphLink) => {
@@ -455,6 +472,9 @@ export function diagnose(input: DoctorInput): { score: number; findings: Finding
 
   const order: Record<Severity, number> = { critical: 0, warning: 1, info: 2 };
   findings.sort((a, b) => order[a.severity] - order[b.severity]);
-  const score = Math.max(0, Math.round(100 - findings.reduce((s, f) => s + WEIGHT[f.severity], 0)));
-  return { score, findings, passed };
+  if (input.known?.size)
+    for (const f of findings) if (f.nodes.length && f.nodes.every((id) => input.known!.has(id))) f.known = true;
+  // known ones last
+  findings.sort((a, b) => Number(!!a.known) - Number(!!b.known));
+  return { score: healthScore(findings), findings, passed };
 }
