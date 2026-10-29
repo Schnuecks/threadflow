@@ -373,7 +373,9 @@ export function diagnose(input: DoctorInput): { score: number; findings: Finding
 
   check("lonely_router", () =>
     graph.nodes
-      .filter((n) => isRouter(n) && n.kind !== "border_router" && n.available)
+      // a router that did not answer the diagnostics is only known from others' route tables (often a
+      // device that just left): its own links are unknown, so it cannot be judged
+      .filter((n) => isRouter(n) && n.kind !== "border_router" && n.available && n.counters)
       .map((n) => {
         const good = graph.links.filter(
           (l) => l.type === "router" && (l.source === n.id || l.target === n.id) && (quality(l) ?? 0) >= 2,

@@ -4,7 +4,7 @@ import { compareVersions, diagnose, freeWifi, singlePoints, wifiOverlap, type Do
 import { History } from "../src/server/history.ts";
 import type { Graph, GraphNode, NetworkInfo } from "../src/shared/graph.ts";
 
-const node = (id: string, extra: Partial<GraphNode> = {}): GraphNode => ({ id, name: id, kind: "thread", role: "router", available: true, ...extra });
+const node = (id: string, extra: Partial<GraphNode> = {}): GraphNode => ({ id, name: id, kind: "thread", role: "router", available: true, counters: {}, ...extra });
 
 // BR ── A ── B ── C   (B is the only way for C; A and D both lead to the border router, but
 //  └──── D ─┘           B hangs on A alone)
@@ -251,4 +251,16 @@ test("frame errors that follow one device are reported at the device, not as int
   const res2 = diagnose(input({ graph: noisy }));
   assert.ok(!codes(res2).includes("device_errors"));
   assert.equal(res2.findings.find((f) => f.code === "interference")?.params?.count, 7);
+});
+
+test("a router that only shows up in route tables is not called lonely", () => {
+  const g: Graph = {
+    ...graph,
+    nodes: [...graph.nodes, node("router:AA:21", { name: "Router 0x5400", counters: undefined })],
+  };
+  const r = diagnose(input({ graph: g }));
+  assert.ok(!r.findings.some((f) => f.code === "lonely_router" && f.nodes.includes("router:AA:21")));
+  // a router that answered with no good links is
+  const g2: Graph = { ...graph, nodes: [...graph.nodes, node("E")] };
+  assert.ok(diagnose(input({ graph: g2 })).findings.some((f) => f.code === "lonely_router" && f.nodes.includes("E")));
 });
