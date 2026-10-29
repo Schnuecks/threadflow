@@ -209,3 +209,23 @@ test("history: a graph without diagnostics does not report devices as gone and b
   assert.deepEqual(h.events(0).filter((e) => e.type === "left" || e.type === "joined"), []);
   h.close();
 });
+
+test("matter_stuck: radio alive but Matter gone, or listed available but not answering", () => {
+  const g: Graph = {
+    ...graph,
+    nodes: [
+      ...graph.nodes.filter((n) => !n.id.startsWith("lamp")),
+      node("lamp1", { kind: "matter", matterNodeId: 1, available: false, threadAlive: true, device: { label: "Balkon" } }),
+      node("lamp2", { kind: "matter", matterNodeId: 2, available: true, unresponsive: 3, device: { label: "Essen 5" } }),
+      node("lamp3", { kind: "matter", matterNodeId: 4, available: false, device: { label: "Weg" } }),
+    ],
+  };
+  const r = diagnose(input({ graph: g }));
+  const stuck = r.findings.filter((f) => f.code === "matter_stuck");
+  assert.deepEqual(stuck.map((f) => [f.nodes[0], f.params!.how, f.action]), [
+    ["lamp1", "offline", { type: "interview", matterNodeId: 1 }],
+    ["lamp2", "reads", { type: "interview", matterNodeId: 2 }],
+  ]);
+  // the one with a live radio is not reported as plainly offline as well
+  assert.deepEqual(r.findings.filter((f) => f.code === "offline").map((f) => f.nodes[0]), ["lamp3"]);
+});

@@ -136,6 +136,19 @@ const de: Record<string, Advice> = {
     ],
     ok: "Alle Geräte erreichbar",
   },
+  matter_stuck: {
+    title: (p) => (p.how === "offline" ? `${p.name} funkt, aber Matter antwortet nicht` : `${p.name} antwortet nicht mehr`),
+    why: (p) =>
+      p.how === "offline"
+        ? "Das Gerät ist im Thread-Netz aktiv – sein Funk lebt –, aber der Matter-Server erreicht es nicht. Typisch für eine hängende Matter-Sitzung nach Neustarts, Adresswechseln oder Stromausfällen. Befehle und Statusmeldungen kommen dann nicht an, obwohl das Gerät eigentlich da ist."
+        : `Der Matter-Server führt das Gerät als erreichbar, aber ${p.count} Anfragen hintereinander blieben ohne Antwort. Die Anzeige in Home Assistant kann dann veraltet sein, Befehle gehen verloren.`,
+    steps: () => [
+      "„Neu verbinden“ drücken: Der Matter-Server baut die Sitzung neu auf und liest das Gerät komplett neu ein. Meist ist es danach sofort wieder da.",
+      "Hilft das nicht: Gerät kurz stromlos machen.",
+      "Kommt es häufiger vor, auf Neustarts, schwachen Funk und wechselnde OMR-Präfixe achten (siehe andere Befunde).",
+    ],
+    ok: "Keine hängenden Matter-Verbindungen",
+  },
   restarts: {
     title: (p) => `${p.name} ist ${p.count}× neu gestartet (24 h)`,
     why: (p) =>
@@ -441,6 +454,19 @@ const PENDING_EN: Advice = {
   ok: "No change announced",
 };
 en.pending_change = PENDING_EN;
+en.matter_stuck = {
+  title: (p) => (p.how === "offline" ? `${p.name} is on the radio, but Matter does not answer` : `${p.name} stopped answering`),
+  why: (p) =>
+    p.how === "offline"
+      ? "The device is active in the Thread mesh – its radio is alive – but the Matter server cannot reach it. Typical for a hung Matter session after restarts, address changes or power cuts. Commands and status reports get lost although the device is there."
+      : `The Matter server lists the device as available, but ${p.count} requests in a row went unanswered. What Home Assistant shows may be outdated, commands get lost.`,
+  steps: () => [
+    "Press “Reconnect”: the Matter server rebuilds the session and reads the device anew. Usually it is back right away.",
+    "If that does not help, power-cycle the device.",
+    "If it happens often, look at restarts, weak signal and changing OMR prefixes (see the other findings).",
+  ],
+  ok: "No hung Matter connections",
+};
 en.quieter_channel = {
   title: (p) => `Channel ${p.best} is clearly quieter than your channel ${p.current}`,
   why: (p) =>

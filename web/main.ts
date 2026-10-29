@@ -1280,7 +1280,10 @@ function findingCard(f: Finding, i: number) {
     <p>${esc(a.why(p))}</p>
     ${chips ? `<div class="chips">${chips}${f.nodes.length > 12 ? `<span class="muted small">+${f.nodes.length - 12}</span>` : ""}</div>` : ""}
     <details ${f.severity === "critical" ? "open" : ""}><summary>${t.whatToDo}</summary><ol>${a.steps(p).map((s) => `<li>${esc(s)}</li>`).join("")}</ol></details>
-    ${f.nodes.length ? `<button class="btn small" data-show="${i}">${icons.radar}${t.showInMesh}</button>` : ""}
+    <div class="actions" style="margin:0">
+      ${f.action?.type === "interview" ? `<button class="btn small primary" data-revive="${f.action.matterNodeId}">${icons.refresh}${t.reconnect}</button>` : ""}
+      ${f.nodes.length ? `<button class="btn small" data-show="${i}">${icons.radar}${t.showInMesh}</button>` : ""}
+    </div>
   </article>`;
 }
 
@@ -1326,6 +1329,13 @@ function renderHealth(panel: HTMLElement) {
     el.addEventListener("click", () => {
       const id = el.dataset.id!;
       if (nodesById.has(id)) select(id, true);
+    }),
+  );
+  panel.querySelectorAll<HTMLButtonElement>("button[data-revive]").forEach((b) =>
+    b.addEventListener("click", () => {
+      b.disabled = true;
+      b.textContent = t.running;
+      void runAction({ action: "interview", nodeId: Number(b.dataset.revive) });
     }),
   );
   panel.querySelectorAll<HTMLButtonElement>("button[data-compare]").forEach((b) =>

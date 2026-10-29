@@ -74,6 +74,8 @@ export interface TopologyInput {
   nodes: MatterNode[];
   /** IPv6 addresses per Matter node id (any notation) */
   addresses: Map<number, string[]>;
+  /** Consecutive failed Matter reads per node id */
+  unresponsive?: Map<number, number>;
   /** Routers known from elsewhere, e.g. the OpenThread border router's REST API. The Matter server's
    *  diagnostics sometimes miss the border router it talks through. */
   knownRouters?: { extAddress: string; rloc16: number }[];
@@ -238,6 +240,7 @@ export function buildGraph(input: TopologyInput): Graph {
         vendor: br?.vendorName ?? r.vendorName,
         model: br?.modelName ?? r.vendorModel,
         matterNodeId: mn?.node_id,
+        threadAlive: true,
         device: mn ? deviceDetails(mn) : undefined,
         counters: {
           rxErrors: r.macCounters?.ifInErrors,
@@ -390,5 +393,9 @@ export function buildGraph(input: TopologyInput): Graph {
     }
   }
 
+  for (const n of nodes.values()) {
+    const fails = n.matterNodeId != null ? input.unresponsive?.get(n.matterNodeId) : undefined;
+    if (fails) n.unresponsive = fails;
+  }
   return { networks, nodes: [...nodes.values()], links: [...links.values()], builtAt: input.now ?? Date.now() };
 }

@@ -50,6 +50,21 @@ const collector = new Collector({
 });
 const actions = new Actions(collector, log);
 
+// AUTO_REVIVE=true: re-interview devices the doctor finds hanging, at most once an hour each
+const AUTO_REVIVE = env.AUTO_REVIVE === "true";
+const revived = new Map<number, number>();
+collector.subscribe((type, data) => {
+  if (type !== "health" || !AUTO_REVIVE || !collector.status.actions) return;
+  for (const f of (data as { findings: { code: string; action?: { type: string; matterNodeId: number } }[] }).findings) {
+    if (f.code !== "matter_stuck" || f.action?.type !== "interview") continue;
+    const id = f.action.matterNodeId;
+    if (Date.now() - (revived.get(id) ?? 0) < 3600_000) continue;
+    revived.set(id, Date.now());
+    log(`Auto revive: re-interviewing node ${id}`);
+    void actions.run({ action: "interview", nodeId: id }).catch((e) => log(`Auto revive of node ${id}: ${(e as Error).message}`));
+  }
+});
+
 const TYPES: Record<string, string> = {
   ".html": "text/html; charset=utf-8",
   ".js": "text/javascript; charset=utf-8",

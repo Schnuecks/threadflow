@@ -6,6 +6,7 @@
 
 ## Was du siehst
 
+- **Hängende Geräte:** Sagt das Thread-Netz, dass ein Gerät funkt, Matter aber keine Antwort bekommt – die typische hängende Sitzung nach einem Stromausfall –, meldet ThreadFlow das und verbindet es per Klick neu, oder von selbst
 - **Diagnose, die erklärt:** ThreadFlow prüft das Netz als Ganzes und über die Zeit – Geräte, die ständig neu starten, Funkstörungen (guter Pegel, viele verlorene Pakete), Router als Nadelöhr, nur ein Border Router, Netzspaltung, wechselnde OMR-Präfixe, Überlappung mit WLAN-Kanälen, schwache Elternrouter, doppelte Namen, veraltete Firmware, volle Controller-Plätze und mehr. Jeder Befund sagt, was er bedeutet und was zu tun ist, und die betroffenen Geräte pulsieren im Netz. Ein Gesundheitswert fasst alles zusammen.
 - **Zum Staunen gebaut:** leuchtende Geräte und Verbindungen, ein Sternenfeld, holografische Ringe für die Ebenen und ein Knopf *Auseinander* (oder `E`), der das Netz auseinandersprengt, damit jede einzelne Verbindung sichtbar wird. Die Effekte lassen sich für langsame Geräte abschalten; gezogene Geräte bleiben, wo du sie loslässt
 - **Das Netz in Ebenen:** Border Router oben, das Router-Rückgrat in der Mitte, Endgeräte und schlafende Sensoren unten
@@ -43,6 +44,7 @@ Dann `http://<host>:8080` öffnen. ThreadFlow sucht den Matter-Server unter den 
 | `PORT` | `8080` | Port der Weboberfläche |
 | `DATA_DIR` | `/data` | Wo der Verlauf für die Diagnose liegt (SQLite); hier ein Volume einhängen |
 | `READ_ONLY` | `false` | `true` schaltet alle Geräte-Aktionen ab |
+| `AUTO_REVIVE` | `false` | `true` verbindet Geräte, deren Matter-Verbindung hängt (Funk lebt, Matter schweigt), selbst neu – höchstens einmal pro Stunde je Gerät |
 
 Ein Compose-Beispiel steht in [compose.example.yml](compose.example.yml).
 

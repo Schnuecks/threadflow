@@ -34,6 +34,8 @@ export const LIMITS = {
   routerWarn: 28,
   routerMax: 32,
   staleMinutes: 20,
+  /** failed reads in a row before a device counts as hanging */
+  unresponsive: 2,
 };
 
 const WEIGHT: Record<Severity, number> = { critical: 18, warning: 6, info: 1 };
@@ -228,12 +230,25 @@ export function diagnose(input: DoctorInput): { score: number; findings: Finding
   // --- Devices ---
   check("offline", () =>
     graph.nodes
-      .filter((n) => !n.available)
+      .filter((n) => !n.available && !(n.matterNodeId != null && n.threadAlive))
       .map((n) => ({
         code: "offline",
         severity: (isRouter(n) ? "critical" : "warning") as Severity,
         nodes: [n.id],
         params: { name: n.name },
+      })),
+  );
+
+  // Thread says the radio is alive, Matter says the device does not answer: a hung session
+  check("matter_stuck", () =>
+    graph.nodes
+      .filter((n) => n.matterNodeId != null && ((!n.available && n.threadAlive) || (n.available && (n.unresponsive ?? 0) >= LIMITS.unresponsive)))
+      .map((n) => ({
+        code: "matter_stuck",
+        severity: "warning" as const,
+        nodes: [n.id],
+        params: { name: n.name, how: n.available ? "reads" : "offline", count: n.unresponsive ?? 0 },
+        action: { type: "interview" as const, matterNodeId: n.matterNodeId! },
       })),
   );
 
