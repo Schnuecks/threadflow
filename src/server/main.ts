@@ -15,6 +15,15 @@ const WEB_DIR = path.resolve(env.WEB_DIR ?? path.join(import.meta.dirname, "../.
 
 const log = (...args: unknown[]) => console.log(new Date().toISOString(), ...args);
 
+// Version, repository and license for "About", straight from package.json
+const pkg = JSON.parse(fs.readFileSync(path.join(import.meta.dirname, "../../package.json"), "utf8"));
+const about = {
+  name: "ThreadFlow",
+  version: String(pkg.version),
+  repository: String(pkg.repository?.url ?? pkg.homepage ?? "").replace(/^git\+/, "").replace(/\.git$/, ""),
+  license: String(pkg.license ?? ""),
+};
+
 const collector = new Collector({
   matterUrl: env.MATTER_SERVER_URL || undefined,
   otbrUrl: env.OTBR_URL || undefined,
@@ -166,6 +175,8 @@ const server = http.createServer((req, res) => {
       return json(res, 200, collector.graph);
     case "/api/status":
       return json(res, 200, collector.status);
+    case "/api/about":
+      return json(res, 200, about);
     case "/api/actions":
       return json(res, 200, actions.log);
     case "/api/health":

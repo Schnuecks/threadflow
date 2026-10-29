@@ -1017,6 +1017,40 @@ addEventListener("keydown", (e) => {
   }
 });
 
+// ---------- About ----------
+
+async function openAbout() {
+  let a: { version: string; repository: string; license: string } | undefined;
+  try {
+    a = await (await fetch("api/about")).json();
+  } catch {
+    // shown without links
+  }
+  const repo = a?.repository ?? "";
+  const ms = status?.matterServer;
+  const br = status?.borderRouter;
+  const link = (href: string, text: string) => (href ? `<a href="${esc(href)}" target="_blank" rel="noopener">${esc(text)}</a>` : esc(text));
+  dialog.innerHTML = `
+    <form method="dialog" class="about">
+      <div class="about-logo">${document.querySelector(".brand svg")!.outerHTML}</div>
+      <h2>Thread<b>Flow</b></h2>
+      <p class="tagline">${t.tagline}</p>
+      <dl>
+        <dt>${t.version}</dt><dd>${a ? link(repo ? `${repo}/commits/main` : "", `v${a.version}`) : "–"}</dd>
+        <dt>${t.source}</dt><dd>${repo ? link(repo, repo.replace(/^https:\/\//, "")) : "–"}</dd>
+        <dt>${t.license}</dt><dd>${a ? link(repo ? `${repo}/blob/main/LICENSE` : "", a.license) : "–"}</dd>
+        <dt>${t.matterServer}</dt><dd class="small">${esc(ms?.connected ? (ms.version ?? t.connected) : t.notConnected)}</dd>
+        <dt>${t.borderRouter}</dt><dd class="small">${esc(br?.connected ? (br.url ?? t.connected) : t.notConnected)}</dd>
+      </dl>
+      <div class="buttons"><button class="btn primary" value="ok">OK</button></div>
+    </form>`;
+  dialog.onclose = null;
+  dialog.returnValue = "";
+  dialog.showModal();
+}
+
+document.getElementById("brand")!.addEventListener("click", () => void openAbout());
+
 // ---------- Diagnosis ----------
 
 const scoreColor = (s: number) => (s >= 85 ? C.good : s >= 60 ? C.fair : C.poor);
