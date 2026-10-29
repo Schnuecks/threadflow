@@ -8,6 +8,7 @@ export interface ServerInfo {
   thread_credentials_set?: boolean;
   bluetooth_enabled?: boolean;
   ble_proxy_enabled?: boolean;
+  compressed_fabric_id?: number | bigint;
 }
 
 type EventHandler = (event: string, data: unknown) => void;
