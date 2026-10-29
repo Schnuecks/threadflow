@@ -655,7 +655,7 @@ function renderEmpty() {
 function renderSummary() {
   const net = graph.networks[0];
   document.getElementById("network")!.innerHTML = net
-    ? `<span class="live"></span><b>${esc(net.name)}</b> · ${t.updated} ${fmtTime(net.collectedAt)}${graph.networks.length > 1 ? ` · +${graph.networks.length - 1}` : ""}`
+    ? `<span class="live"></span><b>${esc(net.name)}</b>${net.channel != null ? ` · ${t.channel} <b>${net.channel}</b>` : ""} · ${t.updated} ${fmtTime(net.collectedAt)}${graph.networks.length > 1 ? ` · +${graph.networks.length - 1}` : ""}`
     : "";
   const routers = graph.nodes.filter(isRouter).length;
   const devices = graph.nodes.length - routers;

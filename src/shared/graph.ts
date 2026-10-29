@@ -71,6 +71,8 @@ export interface ThreadNetwork {
   extPanId: string;
   partitionId?: number;
   leaderRouterId?: number;
+  /** Radio channel 11–26, from the border router's dataset */
+  channel?: number;
   /** When the matter server collected the diagnostics (ms since epoch) */
   collectedAt?: number;
 }

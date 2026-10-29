@@ -154,6 +154,9 @@ export class Collector {
             : [],
       });
       this.addTraffic();
+      // the channel is not part of the diagnostics; the border router's dataset knows it
+      for (const net of this.graph.networks)
+        if (this.dataset?.channel != null && (!this.dataset.extPanId || this.dataset.extPanId === net.extPanId)) net.channel = this.dataset.channel;
       this.emit("graph", this.graph);
       this.examine();
     }, 300);
