@@ -460,6 +460,24 @@ export function diagnose(input: DoctorInput): { score: number; findings: Finding
       .map(([label, list]) => ({ code: "duplicate_label", severity: "info" as const, nodes: list.map((n) => n.id), params: { label, count: list.length } }));
   });
 
+  check("radio_firmware", () => {
+    const br = graph.nodes.find((n) => n.radio?.channel === "beta" || n.radio?.channel === "older");
+    const r = br?.radio;
+    if (!br || !r) return undefined;
+    return {
+      code: "radio_firmware",
+      severity: "info",
+      nodes: [br.id],
+      params: {
+        name: br.name,
+        stick: r.stick ?? "radio",
+        installed: (r.rcp ?? "").replace(/^.*?\/(\d+(?:\.\d+)+).*$/, "$1"),
+        channel: r.channel!,
+        stable: r.stable?.version ?? "",
+      },
+    };
+  });
+
   check("updates_available", () => {
     const official = graph.nodes.filter((n) => n.device?.update);
     const beta = graph.nodes.filter((n) => !n.device?.update && n.device?.betaUpdate);

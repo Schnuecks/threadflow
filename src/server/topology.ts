@@ -23,6 +23,7 @@ export interface DiagRouter {
   mleCounters?: { parentChanges?: number; partitionIdChanges?: number; attachAttempts?: number };
   vendorName?: string;
   vendorModel?: string;
+  threadStackVersion?: string;
 }
 
 export interface DiagNetwork {
@@ -247,6 +248,7 @@ export function buildGraph(input: TopologyInput): Graph {
         model: br?.modelName ?? (mn ? matterModel(mn) : undefined) ?? r.vendorModel,
         matterNodeId: mn?.node_id,
         threadAlive: true,
+        threadStack: r.threadStackVersion?.trim() || undefined,
         device: mn ? deviceDetails(mn) : undefined,
         counters: {
           rxErrors: r.macCounters?.ifInErrors,

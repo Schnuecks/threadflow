@@ -26,6 +26,10 @@ export interface GraphNode {
   model?: string;
   /** Room, from Home Assistant when connected */
   area?: string;
+  /** Thread stack the device reports in the diagnostics, e.g. "OPENTHREAD/…; POSIX; Oct  7 2026" */
+  threadStack?: string;
+  /** The own OpenThread border router: its software and radio firmware */
+  radio?: RadioStatus;
   /** Other routers route to it, but it did not answer the diagnostics itself */
   silent?: boolean;
   /** Marked as a known problem */
@@ -305,4 +309,17 @@ export interface SpectrumInfo {
   /** Channels the network's channel mask allows; undefined when unknown */
   allowed?: number[];
   channels: { channel: number; median?: number; p90?: number; max?: number; samples: number }[];
+}
+
+/** OpenThread border router software and radio firmware, compared with the radio vendor's releases */
+export interface RadioStatus {
+  otbr: string;
+  rcp?: string;
+  /** Short name of the USB radio, when it is one we know */
+  stick?: string;
+  /** Where the installed firmware stands among the vendor's releases */
+  channel?: "stable" | "beta" | "older" | "other";
+  stable?: { version: string; url: string };
+  beta?: { version: string; url: string };
+  at: number;
 }

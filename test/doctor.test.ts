@@ -340,3 +340,17 @@ test("available firmware updates are listed, betas separately", () => {
   assert.equal(f?.severity, "info");
   assert.deepEqual(f?.params, { count: 1, names: "Motion → 1.1.4", beta: 1, betaNames: "Climate → 1.2.2" });
 });
+
+test("a border router radio on beta firmware is noted", () => {
+  const g: Graph = {
+    ...graph,
+    nodes: graph.nodes.map((n) =>
+      n.id === "BR"
+        ? { ...n, radio: { otbr: "OPENTHREAD/x", rcp: "SL-OPENTHREAD/3.1.1.0_GitHub-x; EFR32", stick: "ZBT-2", channel: "beta" as const, stable: { version: "2.7.2.0", url: "u" }, at: 0 } }
+        : n,
+    ),
+  };
+  const f = diagnose(input({ graph: g })).findings.find((x) => x.code === "radio_firmware");
+  assert.deepEqual(f?.params, { name: "BR", stick: "ZBT-2", installed: "3.1.1.0", channel: "beta", stable: "2.7.2.0" });
+  assert.ok(diagnose(input()).passed.includes("radio_firmware"));
+});

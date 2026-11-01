@@ -81,6 +81,7 @@ Dann `http://<host>:8080` öffnen. ThreadFlow sucht den Matter-Server unter den 
 | `PUBLIC_URL` | – | Adresse von ThreadFlow, verlinkt auf der Geräteseite in Home Assistant |
 | `FIRMWARE_CHECK` | `true` | Firmware-Updates in der Matter-DCL nachschlagen (gesendet werden nur Hersteller- und Produkt-ID) |
 | `FIRMWARE_BETA` | `true` | Auch Betas aus dem Testnetz der DCL anzeigen |
+| `OTBR_INFO_FILE` | `$DATA_DIR/otbr-info.json` | Von `tools/otbr-info.sh` geschriebene Versionen |
 | `AUTO_REVIVE` | `false` | `true` verbindet Geräte, deren Matter-Verbindung hängt (Funk lebt, Matter schweigt), selbst neu – höchstens einmal pro Stunde je Gerät |
 
 ### Home Assistant
@@ -124,6 +125,14 @@ ThreadFlow kann zeigen, wie verrauscht jeder Thread-Kanal ist, gemessen mit dem 
 ```
 
 Jeder Scan nimmt den Border Router etwa eine halbe Sekunde von seinem Kanal. Nach einem Tag weiß ThreadFlow, welche Kanäle ruhig sind, und meldet, wenn ein anderer erlaubter Kanal deutlich ruhiger ist als deiner.
+
+## Border-Router-Firmware (optional)
+
+Für deinen eigenen OpenThread Border Router kann ThreadFlow die Border-Router-Software und die Firmware des Funkchips zeigen und sie bei Funksticks von Nabu Casa (ZBT-2, ZBT-1/SkyConnect) mit deren stabilen und Beta-Releases vergleichen. Wie beim Spektrum liefert ein kleines Skript auf dem Host die Versionen: `tools/otbr-info.sh` schreibt `otbr-info.json` in den Datenordner von ThreadFlow. Ein paarmal am Tag reicht:
+
+```
+0 */6 * * * /pfad/zu/otbr-info.sh /pfad/zu/threadflow-daten/otbr-info.json
+```
 
 ## Wie es funktioniert
 

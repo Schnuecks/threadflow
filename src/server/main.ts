@@ -9,6 +9,7 @@ import { Spectrum } from "./spectrum.ts";
 import { channelsFromEnv, HomeAssistant, Notifier } from "./integrations.ts";
 import { HaNames } from "./hanames.ts";
 import { Firmware } from "./firmware.ts";
+import { RadioFirmware } from "./radio.ts";
 import type { HealthReport } from "../shared/graph.ts";
 import { ActionError, Actions, type ActionRequest } from "./actions.ts";
 import { buildNetwork, decodeDataset } from "./network.ts";
@@ -46,6 +47,8 @@ setInterval(ingestSpectrum, 60_000);
 const haNames = HaNames.fromEnv(env, log);
 // Firmware updates from the Matter DCL (FIRMWARE_CHECK=false turns it off, FIRMWARE_BETA=false the test net)
 const firmware = Firmware.fromEnv(env, log);
+// Border router software and radio firmware, from tools/otbr-info.sh on the host
+const radio = env.FIRMWARE_CHECK === "false" ? undefined : new RadioFirmware(env.OTBR_INFO_FILE || path.join(env.DATA_DIR ?? "/data", "otbr-info.json"), log);
 const collector = new Collector({
   matterUrl: env.MATTER_SERVER_URL || undefined,
   otbrUrl: env.OTBR_URL || undefined,
@@ -55,10 +58,12 @@ const collector = new Collector({
   history,
   spectrum: (allowed, current) => spectrum.summary(Date.now() - 24 * 3600_000, allowed, current),
   firmware,
+  radio,
   deviceName: haNames ? (id) => haNames.get(id, collector.serverInfo?.compressed_fabric_id) : undefined,
   log,
 });
 if (firmware) firmware.onChange = () => collector.rebuild();
+if (radio) radio.onChange = () => collector.rebuild();
 if (haNames) {
   haNames.onChange = () => collector.rebuild();
   haNames.start();
