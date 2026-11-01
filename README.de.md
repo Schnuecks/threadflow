@@ -73,7 +73,7 @@ Dann `http://<host>:8080` öffnen. ThreadFlow sucht den Matter-Server unter den 
 | --- | --- | --- |
 | `MATTER_SERVER_URL` | automatisch | WebSocket-Adresse des Matter-Servers, z. B. `ws://192.168.1.10:5580/ws` |
 | `OTBR_URL` | automatisch | REST-API des OpenThread Border Routers, z. B. `http://192.168.1.10:8081` |
-| `DIAG_REFRESH_SECONDS` | `300` | Wie oft die Thread-Diagnose über Funk abgefragt wird |
+| `DIAG_REFRESH_SECONDS` | `300` | Wie oft die Thread-Diagnose über Funk abgefragt wird (zufällig um bis zu ein Zehntel verschoben, höchstens 5 Minuten) |
 | `PORT` | `8080` | Port der Weboberfläche |
 | `DATA_DIR` | `/data` | Wo der Verlauf für die Diagnose liegt (SQLite); hier ein Volume einhängen |
 | `READ_ONLY` | `false` | `true` schaltet alle Geräte-Aktionen ab |
