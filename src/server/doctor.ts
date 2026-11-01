@@ -460,6 +460,19 @@ export function diagnose(input: DoctorInput): { score: number; findings: Finding
       .map(([label, list]) => ({ code: "duplicate_label", severity: "info" as const, nodes: list.map((n) => n.id), params: { label, count: list.length } }));
   });
 
+  check("updates_available", () => {
+    const official = graph.nodes.filter((n) => n.device?.update);
+    const beta = graph.nodes.filter((n) => !n.device?.update && n.device?.betaUpdate);
+    if (!official.length && !beta.length) return undefined;
+    const list = (ns: GraphNode[], key: "update" | "betaUpdate") => ns.map((n) => `${n.name} → ${n.device![key]!.version}`).join(", ");
+    return {
+      code: "updates_available",
+      severity: "info",
+      nodes: [...official, ...beta].map((n) => n.id),
+      params: { count: official.length, names: list(official, "update"), beta: beta.length, betaNames: list(beta, "betaUpdate") },
+    };
+  });
+
   check("firmware_mismatch", () => {
     const byModel = new Map<string, GraphNode[]>();
     for (const n of graph.nodes) {

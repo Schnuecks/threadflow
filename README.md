@@ -28,6 +28,7 @@
 - **Explode** (or `E`) blasts the mesh apart so every single link can be seen; **focus** (double-click) hides everything more than 1, 2 or 3 hops away; dragged devices stay where you drop them
 - **The network as a whole:** channel, PAN IDs, mesh-local prefix (never the keys), partitions, OMR prefixes, all border routers and other Thread networks nearby
 - **Spectrum:** how noisy every Thread channel is, measured by your border router's radio, and whether another channel would be clearly quieter
+- **Firmware updates:** for every device, whether a newer firmware is published in the Matter ledger (DCL), and which betas are waiting on the test net, with release notes where the vendor provides them
 - **Names from Home Assistant:** the names and rooms you gave your devices there, instead of factory names
 
 ### Understand what is wrong
@@ -78,6 +79,8 @@ Open `http://<host>:8080`. ThreadFlow looks for the Matter server on its usual a
 | `READ_ONLY` | `false` | `true` turns off all device actions |
 | `THREADFLOW_LANG` | `en` | Language of Home Assistant entity names and notifications (`de`, `en`) |
 | `PUBLIC_URL` | – | Address of ThreadFlow, linked from the Home Assistant device page |
+| `FIRMWARE_CHECK` | `true` | Look up firmware updates in the Matter DCL (only vendor and product id are sent) |
+| `FIRMWARE_BETA` | `true` | Also show betas from the DCL test net |
 | `AUTO_REVIVE` | `false` | `true` re-interviews devices whose Matter connection hangs (radio alive, Matter silent), at most once an hour each |
 
 ### Home Assistant

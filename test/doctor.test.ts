@@ -326,3 +326,17 @@ test("a leader that loses many frames or falls silent is reported", () => {
   // healthy leader
   assert.ok(diagnose(input({ graph: mesh(false, 0.02) })).passed.includes("leader_unhealthy"));
 });
+
+test("available firmware updates are listed, betas separately", () => {
+  const g: Graph = {
+    ...graph,
+    nodes: [
+      ...graph.nodes,
+      node("M", { name: "Motion", device: { update: { version: "1.1.4", beta: false } } }),
+      node("T", { name: "Climate", device: { betaUpdate: { version: "1.2.2", beta: true } } }),
+    ],
+  };
+  const f = diagnose(input({ graph: g })).findings.find((x) => x.code === "updates_available");
+  assert.equal(f?.severity, "info");
+  assert.deepEqual(f?.params, { count: 1, names: "Motion → 1.1.4", beta: 1, betaNames: "Climate → 1.2.2" });
+});

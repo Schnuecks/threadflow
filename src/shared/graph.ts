@@ -50,6 +50,10 @@ export interface GraphNode {
     /** Operational Credentials: fabrics on the device and how many it supports */
     fabrics?: number;
     supportedFabrics?: number;
+    /** Newer official firmware the device can install, from the Matter DCL */
+    update?: { version: string; beta: boolean; notes?: string };
+    /** Newer still, only on the DCL test net */
+    betaUpdate?: { version: string; beta: boolean; notes?: string };
   };
   counters?: {
     rxErrors?: number;
