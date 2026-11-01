@@ -728,6 +728,7 @@ function renderPanel() {
       ${row(t.matterNode, n.matterNodeId)}
       ${row(t.vendor, n.vendor)}
       ${row(t.model, n.model)}
+      ${row(t.threadStack, n.threadStack)}
       ${row(t.extAddress, n.extAddress, "mono")}
       ${row(t.rloc16, n.rloc16 != null ? `0x${n.rloc16.toString(16).padStart(4, "0")}` : "", "mono")}
       ${row(t.traffic, n.traffic != null ? t.perMinute(n.traffic) : "")}
@@ -739,6 +740,7 @@ function renderPanel() {
       ${n.known ? "" : `<button class="btn" id="known-btn">${icons.flag}${t.knownMark}</button>`}
     </div>
     ${knownSection(n)}
+    ${radioSection(n)}
     ${deviceSection(n)}
     <h3>${t.history24}</h3>
     <div class="charts" id="charts"></div>
@@ -1291,6 +1293,32 @@ function firmwareSection(d: NonNullable<GraphNode["device"]>) {
       ${listed.test !== undefined || d.betaUpdate ? channel(t.fwBeta, listed.test, d.betaUpdate, true) : ""}
     </dl>
     <p class="muted small fw-source">${t.fwSource}</p>`;
+}
+
+/** The own border router: its software and the radio's firmware against the vendor's releases */
+function radioSection(n: N) {
+  const r = n.radio;
+  if (!r) return "";
+  const installed = r.rcp?.match(/\/(\d+(?:\.\d+)+)/)?.[1];
+  const badge =
+    r.channel === "stable"
+      ? `<span class="fw-ok">✓ ${t.radioStable}</span>`
+      : r.channel === "beta"
+        ? `<span class="fw-new beta">${t.radioBeta}</span>`
+        : r.channel === "older"
+          ? `<span class="fw-new">${t.radioOlder}</span>`
+          : "";
+  const release = (v?: { version: string; url: string }) =>
+    v ? `${esc(v.version)}${installed === v.version ? ` <span class="muted">(${t.fwInstalled.toLowerCase()})</span>` : ""} · <a href="${esc(v.url)}" target="_blank" rel="noopener noreferrer">GitHub</a>` : "";
+  return `
+    <h3>${t.borderRouterSoftware}</h3>
+    <dl>
+      <dt>OpenThread</dt><dd>${esc(r.otbr)}</dd>
+      ${r.rcp ? `<dt>${t.radioChip}${r.stick ? ` (${esc(r.stick)})` : ""}</dt><dd>${esc(installed ?? r.rcp)} ${badge}</dd>` : ""}
+      ${r.stable ? `<dt>${t.radioStableRelease}</dt><dd>${release(r.stable)}</dd>` : ""}
+      ${r.beta ? `<dt>${t.fwBeta.replace(/ \(.*\)/, "")}</dt><dd>${release(r.beta)}</dd>` : ""}
+    </dl>
+    <p class="muted small fw-source">${esc(t.radioSource(new Date(r.at).toLocaleString(lang, { dateStyle: "medium", timeStyle: "short" }), r.stick ? "Nabu Casa" : ""))}</p>`;
 }
 
 function knownSection(n: N) {

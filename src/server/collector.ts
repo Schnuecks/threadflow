@@ -12,6 +12,7 @@ import { buildNetwork, decodeDataset, type Dataset } from "./network.ts";
 import { MatterClient } from "./matter.ts";
 import { otbrActiveDataset, otbrNode, otbrPending, type OtbrNode, type PendingChange } from "./otbr.ts";
 import { updatesFor, type Firmware } from "./firmware.ts";
+import type { RadioFirmware } from "./radio.ts";
 import { buildGraph, isThreadNode, trafficRate, type BorderRouter, type DiagNetwork, type MatterNode, type TopologyInput, type TrafficSample } from "./topology.ts";
 
 export interface CollectorOptions {
@@ -31,6 +32,8 @@ export interface CollectorOptions {
   spectrum?: (allowed: number[] | undefined, current: number | undefined) => SpectrumInfo;
   /** Firmware releases from the Matter DCL */
   firmware?: Firmware;
+  /** Software and radio firmware of the own OpenThread border router */
+  radio?: RadioFirmware;
   /** Names people gave their devices elsewhere (Home Assistant), by Matter node id */
   deviceName?: (matterNodeId: number) => { name: string; area?: string } | undefined;
   log: (...args: unknown[]) => void;
@@ -207,6 +210,12 @@ export class Collector {
         if (k) n.known = k.until ? { reason: k.reason, until: k.until } : { reason: k.reason };
       }
       this.addFirmware();
+      const radio = this.opts.radio?.status();
+      const own = this.otbr?.extAddress?.toUpperCase();
+      if (radio && own) {
+        const n = this.graph.nodes.find((x) => x.extAddress?.toUpperCase() === own);
+        if (n) n.radio = radio;
+      }
       if (this.opts.deviceName)
         for (const n of this.graph.nodes) {
           const own = n.matterNodeId != null ? this.opts.deviceName(n.matterNodeId) : undefined;

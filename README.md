@@ -81,6 +81,7 @@ Open `http://<host>:8080`. ThreadFlow looks for the Matter server on its usual a
 | `PUBLIC_URL` | – | Address of ThreadFlow, linked from the Home Assistant device page |
 | `FIRMWARE_CHECK` | `true` | Look up firmware updates in the Matter DCL (only vendor and product id are sent) |
 | `FIRMWARE_BETA` | `true` | Also show betas from the DCL test net |
+| `OTBR_INFO_FILE` | `$DATA_DIR/otbr-info.json` | Versions written by `tools/otbr-info.sh` |
 | `AUTO_REVIVE` | `false` | `true` re-interviews devices whose Matter connection hangs (radio alive, Matter silent), at most once an hour each |
 
 ### Home Assistant
@@ -124,6 +125,14 @@ ThreadFlow can show how noisy every Thread channel is, measured by your OpenThre
 ```
 
 Each scan takes the border router off its channel for about half a second. After a day ThreadFlow knows which channels are quiet and tells you when another allowed channel is clearly quieter than yours.
+
+## Border router firmware (optional)
+
+For your own OpenThread border router, ThreadFlow can show the border router software and the firmware of its radio, and for Nabu Casa radios (ZBT-2, ZBT-1/SkyConnect) compare it with their stable and beta releases. Like the spectrum, the versions come from a small host script, `tools/otbr-info.sh`, which writes `otbr-info.json` into ThreadFlow's data directory. A few times a day is plenty:
+
+```
+0 */6 * * * /path/to/otbr-info.sh /path/to/threadflow-data/otbr-info.json
+```
 
 ## How it works
 

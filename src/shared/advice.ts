@@ -265,6 +265,19 @@ const de: Record<string, Advice> = {
     steps: () => ["Jedes Gerät anklicken, mit „Identifizieren“ zuordnen und eindeutig umbenennen."],
     ok: "Keine doppelten Namen",
   },
+  radio_firmware: {
+    title: (p) => (p.channel === "beta" ? `Der Funkchip (${p.stick}) läuft mit Beta-Firmware` : `Für den Funkchip (${p.stick}) gibt es neuere Firmware`),
+    why: (p) =>
+      p.channel === "beta"
+        ? `Auf dem ${p.stick} von ${p.name} läuft ${p.installed}, eine Beta. Die aktuelle stabile Version ist ${p.stable}. Betas bringen Neuerungen, aber auch eher Fehler – hängt der Border Router gelegentlich, ist das ein Verdächtiger.`
+        : `Auf dem ${p.stick} von ${p.name} läuft ${p.installed}, die aktuelle stabile Version ist ${p.stable}.`,
+    steps: (p) => [
+      `Die Firmware des ${p.stick} spielst du über den Web-Flasher des Herstellers im Browser ein (Chrome oder Edge, Stick per USB am Rechner) oder in Home Assistant über die Firmware-Auswahl des Sticks.`,
+      "Vorher den Border Router stoppen; nach dem Flashen den Stick wieder einstecken und den Border Router starten.",
+      ...(p.channel === "beta" ? ["Läuft alles stabil, gibt es keinen Grund zum Wechseln – das ist nur ein Hinweis."] : []),
+    ],
+    ok: "Funkchip-Firmware aktuell",
+  },
   updates_available: {
     title: (p) =>
       Number(p.count)
@@ -500,6 +513,19 @@ const en: Record<string, Advice> = {
     why: () => "Identical names make devices easy to mix up, especially when troubleshooting or removing controllers.",
     steps: () => ["Click each device, tell them apart with “Identify” and give each a unique name."],
     ok: "No duplicate names",
+  },
+  radio_firmware: {
+    title: (p) => (p.channel === "beta" ? `The radio (${p.stick}) runs beta firmware` : `Newer firmware is out for the radio (${p.stick})`),
+    why: (p) =>
+      p.channel === "beta"
+        ? `The ${p.stick} of ${p.name} runs ${p.installed}, a beta. The current stable version is ${p.stable}. Betas bring new things, but also bugs more easily – if the border router hangs now and then, this is a suspect.`
+        : `The ${p.stick} of ${p.name} runs ${p.installed}; the current stable version is ${p.stable}.`,
+    steps: (p) => [
+      `Flash the ${p.stick} with the vendor's web flasher in the browser (Chrome or Edge, stick plugged into the computer), or in Home Assistant through the stick's firmware selection.`,
+      "Stop the border router first; afterwards plug the stick back in and start the border router.",
+      ...(p.channel === "beta" ? ["If everything runs stable, there is no reason to switch – this is just a note."] : []),
+    ],
+    ok: "Radio firmware up to date",
   },
   updates_available: {
     title: (p) =>
