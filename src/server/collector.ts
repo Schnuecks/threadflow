@@ -289,6 +289,7 @@ export class Collector {
       if (!a || !Number.isFinite(vid) || !Number.isFinite(pid) || !Number.isFinite(current) || !n.device) continue;
       products.push({ vid, pid, current });
       const { update, beta } = updatesFor(current, fw.releases(vid, pid));
+      n.device.firmwareListed = fw.listed(vid, pid);
       if (update) n.device.update = update;
       if (beta) n.device.betaUpdate = beta;
     }

@@ -1633,3 +1633,8 @@ dd {
   font-size: 13px;
 }
 .known-form select option { background: var(--bg); }
+
+.fw-ok { color: var(--good); }
+.fw-new { color: var(--fair); font-weight: 600; }
+.fw-new.beta { color: #b9a6ff; }
+.fw-source { margin: -6px 0 14px; line-height: 1.45; }

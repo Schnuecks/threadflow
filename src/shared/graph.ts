@@ -54,6 +54,8 @@ export interface GraphNode {
     update?: { version: string; beta: boolean; notes?: string };
     /** Newer still, only on the DCL test net */
     betaUpdate?: { version: string; beta: boolean; notes?: string };
+    /** Whether the product is listed in the DCL (main net, test net); missing = not checked (yet) */
+    firmwareListed?: { main?: boolean; test?: boolean };
   };
   counters?: {
     rxErrors?: number;
