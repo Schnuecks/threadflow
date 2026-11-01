@@ -191,6 +191,19 @@ const de: Record<string, Advice> = {
     steps: () => ["Gerät kurz stromlos machen.", "Hält der Fehler an, Gerät neu interviewen oder neu koppeln."],
     ok: "Keine Geräte melden Netzfehler",
   },
+  leader_unhealthy: {
+    title: (p) => (Number(p.silent) ? `Der Leader ${p.name} antwortet nicht` : `Der Leader ${p.name} verliert viele Pakete`),
+    why: (p) =>
+      `Der Leader koordiniert das ganze Thread-Netz: Er vergibt die Router-Adressen und verteilt Präfixe und Routen. ${
+        Number(p.silent) ? "Er beantwortet die Diagnose nicht mehr, die anderen Router kennen ihn aber noch. " : ""
+      }${Number(p.count) ? `Auf seinen ${p.count} Verbindungen gehen im Schnitt ${p.fer} % der Pakete verloren. ` : ""}Solange das so ist, reagiert das ganze Netz träge, Befehle kommen verspätet oder gar nicht an.`,
+    steps: () => [
+      "Läuft auf dem Gerät gerade ein Update (Apple TV, HomePod, Hub)? Dann abwarten, nach dem Neustart gibt es meist einen gesunden Leader.",
+      "Sonst das Gerät einmal vom Strom nehmen: Ein anderer Router übernimmt dann innerhalb von etwa zwei Minuten die Leader-Rolle.",
+      "Wiederholt sich das bei demselben Gerät, dessen Firmware prüfen oder es nicht als Thread-Router nutzen.",
+    ],
+    ok: "Der Leader ist gesund",
+  },
   device_errors: {
     title: (p) => `${p.name} verliert Pakete mit fast allen Nachbarn`,
     why: (p) =>
@@ -403,6 +416,19 @@ const en: Record<string, Advice> = {
     why: (p) => `The device itself reports an active fault (${faultText(String(p.faults))}).`,
     steps: () => ["Power-cycle the device.", "If it persists, re-interview or re-commission it."],
     ok: "No device reports network faults",
+  },
+  leader_unhealthy: {
+    title: (p) => (Number(p.silent) ? `The leader ${p.name} does not answer` : `The leader ${p.name} loses many frames`),
+    why: (p) =>
+      `The leader coordinates the whole Thread network: it hands out router addresses and spreads prefixes and routes. ${
+        Number(p.silent) ? "It no longer answers the diagnostics, although the other routers still know it. " : ""
+      }${Number(p.count) ? `Its ${p.count} links lose ${p.fer} % of their frames on average. ` : ""}As long as this lasts, the whole mesh is sluggish and commands arrive late or not at all.`,
+    steps: () => [
+      "Is the device updating right now (Apple TV, HomePod, hub)? Then wait; after its restart there is usually a healthy leader.",
+      "Otherwise unplug the device once: another router takes over the leader role within about two minutes.",
+      "If it keeps happening with the same device, check its firmware or stop using it as a Thread router.",
+    ],
+    ok: "The leader is healthy",
   },
   device_errors: {
     title: (p) => `${p.name} loses frames with almost all neighbours`,

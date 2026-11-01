@@ -200,3 +200,25 @@ test("routers matched to a Matter node have a live radio; failed reads are carri
   assert.equal(lamp.model, "KAJPLATS E14");
   assert.equal(g.nodes.find((n) => n.matterNodeId === 7)!.threadAlive, undefined);
 });
+
+test("a router that falls silent keeps its last known identity and name", () => {
+  // the lamp stops answering (e.g. during an update); the border router still routes to it
+  const quiet: DiagNetwork[] = [{ ...diagnostics[0], nodes: (diagnostics[0].nodes ?? []).filter((n) => n.extMacAddress !== EXT_LAMP) }];
+  const g = buildGraph({
+    diagnostics: quiet,
+    borderRouters: [],
+    nodes,
+    addresses,
+    recentRouters: [{ extAddress: EXT_LAMP.toLowerCase(), rloc16: 0x0800, name: "Lamp", kind: "matter", matterNodeId: 5 }],
+  });
+  const lamp = g.nodes.find((n) => n.rloc16 === 0x0800)!;
+  assert.equal(lamp.id, EXT_LAMP);
+  assert.equal(lamp.silent, true);
+  assert.equal(lamp.name, "Lamp");
+  assert.equal(lamp.matterNodeId, 5);
+  // not a second time as a Matter device
+  assert.equal(g.nodes.filter((n) => n.matterNodeId === 5).length, 1);
+  // without that knowledge it stays an anonymous router
+  const anon = buildGraph({ diagnostics: quiet, borderRouters: [], nodes, addresses }).nodes.find((n) => n.rloc16 === 0x0800)!;
+  assert.match(anon.name, /^Router 0x0800$/);
+});

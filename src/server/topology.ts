@@ -79,6 +79,8 @@ export interface TopologyInput {
   /** Routers known from elsewhere, e.g. the OpenThread border router's REST API. The Matter server's
    *  diagnostics sometimes miss the border router it talks through. */
   knownRouters?: { extAddress: string; rloc16: number }[];
+  /** Routers seen answering in earlier diagnostics, so one that falls silent keeps its name and identity */
+  recentRouters?: { extAddress: string; rloc16: number; name: string; kind: GraphNode["kind"]; matterNodeId?: number }[];
   now?: number;
 }
 
@@ -268,20 +270,27 @@ export function buildGraph(input: TopologyInput): Graph {
         if (byRouterId.has(e.routerId)) continue;
         const rloc16 = e.routerId << 10;
         const known = input.knownRouters?.find((k) => k.rloc16 === rloc16);
-        const ext = known ? hex(known.extAddress) : `router:${hex(net.extPanIdHex)}:${e.routerId}`;
+        // a router that answered before under this router id and has gone quiet (e.g. during an update)
+        const recent = known ? undefined : input.recentRouters?.find((k) => k.rloc16 === rloc16 && !nodes.has(hex(k.extAddress)));
+        const ext = known ? hex(known.extAddress) : recent ? hex(recent.extAddress) : `router:${hex(net.extPanIdHex)}:${e.routerId}`;
         const br = brByExt.get(ext);
+        const mn = recent?.matterNodeId != null ? threadNodes.find((n) => n.node_id === recent.matterNodeId) : undefined;
         nodes.set(ext, {
           id: ext,
-          name: br ? borderRouterName(br) : `Router 0x${rloc16.toString(16).padStart(4, "0")}`,
-          kind: br ? "border_router" : "thread",
+          name: br ? borderRouterName(br) : mn ? matterName(mn) : (recent?.name ?? `Router 0x${rloc16.toString(16).padStart(4, "0")}`),
+          kind: br ? "border_router" : mn ? "matter" : (recent?.kind ?? "thread"),
           role: leader?.leaderRouterId === e.routerId ? "leader" : "router",
-          available: true,
-          extAddress: known ? ext : undefined,
+          available: mn ? mn.available : true,
+          extAddress: known || recent ? ext : undefined,
           rloc16,
-          vendor: br?.vendorName,
-          model: br?.modelName,
+          vendor: br?.vendorName ?? (mn ? matterVendor(mn) : undefined),
+          model: br?.modelName ?? (mn ? matterModel(mn) : undefined),
+          matterNodeId: mn?.node_id,
+          device: mn ? deviceDetails(mn) : undefined,
+          silent: true,
           hiddenChildren: 0,
         });
+        if (mn) idOfMatter.set(mn.node_id, ext);
         idByRloc.set(rloc16, ext);
         byRouterId.set(e.routerId, ext);
       }

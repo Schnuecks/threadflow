@@ -305,3 +305,24 @@ test("known problems are stored, replaced and expire", () => {
   assert.ok(h.clearKnown("matter:54"));
   assert.equal(h.known().length, 0);
 });
+
+test("a leader that loses many frames or falls silent is reported", () => {
+  const r = (source: string, target: string, frameErrorRate: number) => ({ source, target, type: "router" as const, lqIn: 3, lqOut: 3, rssi: -65, frameErrorRate });
+  const mesh = (silent: boolean, fer: number): Graph => ({
+    networks: [{ name: "Home", extPanId: "AA", collectedAt: 1_000 }],
+    nodes: [node("L", { role: "leader", name: "Living room TV", silent }), node("A"), node("B"), node("C")],
+    links: [r("L", "A", fer), r("L", "B", fer), r("L", "C", fer), r("A", "B", 0), r("B", "C", 0), r("A", "C", 0)],
+    builtAt: 0,
+  });
+  const lossy = diagnose(input({ graph: mesh(false, 0.45) }));
+  const f = lossy.findings.find((x) => x.code === "leader_unhealthy");
+  assert.equal(f?.severity, "warning");
+  assert.deepEqual(f?.params, { name: "Living room TV", silent: 0, fer: 45, count: 3 });
+  // the same losses are not reported again as a device problem or interference
+  assert.ok(!codes(lossy).includes("device_errors"));
+  assert.ok(!codes(lossy).includes("interference"));
+  // silent and lossy: critical
+  assert.equal(diagnose(input({ graph: mesh(true, 0.45) })).findings.find((x) => x.code === "leader_unhealthy")?.severity, "critical");
+  // healthy leader
+  assert.ok(diagnose(input({ graph: mesh(false, 0.02) })).passed.includes("leader_unhealthy"));
+});
