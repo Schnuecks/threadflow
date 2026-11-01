@@ -11,7 +11,7 @@ import type { History } from "./history.ts";
 import { buildNetwork, decodeDataset, type Dataset } from "./network.ts";
 import { MatterClient } from "./matter.ts";
 import { otbrActiveDataset, otbrNode, otbrPending, type OtbrNode, type PendingChange } from "./otbr.ts";
-import { buildGraph, isThreadNode, trafficRate, type BorderRouter, type DiagNetwork, type MatterNode, type TrafficSample } from "./topology.ts";
+import { buildGraph, isThreadNode, trafficRate, type BorderRouter, type DiagNetwork, type MatterNode, type TopologyInput, type TrafficSample } from "./topology.ts";
 
 export interface CollectorOptions {
   /** Fixed Matter server URL; without it the usual places are tried */
@@ -62,6 +62,8 @@ export class Collector {
   private lastSnapshot = 0;
   /** The diagnostics look broken (empty or suddenly much smaller): no events and no new findings */
   private incomplete = false;
+  /** Routers that answered the diagnostics lately, by RLOC16 */
+  private recentRouters = new Map<number, NonNullable<TopologyInput["recentRouters"]>[number] & { at: number }>();
   status: SourceStatus;
 
   private matter: MatterClient | undefined;
@@ -192,7 +194,9 @@ export class Collector {
           this.otbr?.extAddress && this.otbr.rloc16 && ["router", "leader", "child"].includes(this.otbr.state ?? "")
             ? [{ extAddress: this.otbr.extAddress, rloc16: parseInt(this.otbr.rloc16, 16) }]
             : [],
+        recentRouters: [...this.recentRouters.values()],
       });
+      this.rememberRouters();
       this.addTraffic();
       const known = this.opts.history.known();
       for (const n of this.graph.nodes) {
@@ -266,6 +270,15 @@ export class Collector {
     } catch (e) {
       this.opts.log(`Doctor: ${(e as Error).message}`);
     }
+  }
+
+  /** Keep routers that answered for an hour, so one that goes quiet is still recognised */
+  private rememberRouters() {
+    const now = Date.now();
+    for (const n of this.graph.nodes)
+      if (!n.silent && n.counters && n.extAddress && n.rloc16 != null && (n.role === "router" || n.role === "leader"))
+        this.recentRouters.set(n.rloc16, { extAddress: n.extAddress, rloc16: n.rloc16, name: n.name, kind: n.kind, matterNodeId: n.matterNodeId, at: now });
+    for (const [k, v] of this.recentRouters) if (now - v.at > 3600_000) this.recentRouters.delete(k);
   }
 
   /** Packets per minute for every router, from the counters of consecutive diagnostics */

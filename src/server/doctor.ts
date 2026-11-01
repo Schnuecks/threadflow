@@ -38,6 +38,9 @@ export const LIMITS = {
   deviceErrorShare: 0.5,
   /** what counts as "fine among themselves": average frame errors of the neighbours' other links */
   deviceErrorClean: 0.08,
+  /** the leader coordinates the whole mesh: lost frames on its links hurt everyone */
+  leaderFer: 0.25,
+  leaderLinks: 3,
   routerWarn: 28,
   routerMax: 32,
   staleMinutes: 20,
@@ -186,6 +189,26 @@ export function diagnose(input: DoctorInput): { score: number; findings: Finding
           severity: "info",
           nodes: [],
           params: { channel: network.pending.channel ?? "?", minutes: Math.max(0, Math.round((network.pending.at - now) / 60_000)) },
+        }
+      : undefined,
+  );
+
+  // The leader assigns router ids and spreads the network data; if it goes quiet or loses many
+  // frames (busy with an update, a hung radio), the whole mesh gets slow or unstable
+  const leaderNode = graph.nodes.find((n) => n.role === "leader");
+  const leaderLinks = leaderNode
+    ? graph.links.filter((l) => l.type === "router" && (l.source === leaderNode.id || l.target === leaderNode.id) && l.frameErrorRate != null)
+    : [];
+  const leaderFer = leaderLinks.length ? leaderLinks.reduce((a, l) => a + l.frameErrorRate!, 0) / leaderLinks.length : 0;
+  const leaderLossy = leaderLinks.length >= LIMITS.leaderLinks && leaderFer >= LIMITS.leaderFer;
+  check("leader_unhealthy", () =>
+    leaderNode && (leaderNode.silent || leaderLossy)
+      ? {
+          code: "leader_unhealthy",
+          severity: leaderNode.silent && leaderLossy ? "critical" : "warning",
+          nodes: [leaderNode.id],
+          links: leaderLossy ? leaderLinks.map((l) => [l.source, l.target] as [string, string]) : undefined,
+          params: { name: leaderNode.name, silent: leaderNode.silent ? 1 : 0, fer: Math.round(leaderFer * 100), count: leaderLinks.length },
         }
       : undefined,
   );
@@ -339,8 +362,10 @@ export function diagnose(input: DoctorInput): { score: number; findings: Finding
 
   // --- Links ---
   // Errors that follow a device are reported there; interference covers the rest
-  const prone = errorProneDevices(graph);
+  // a lossy leader is already reported above
+  const prone = errorProneDevices(graph).filter((p) => !(leaderLossy && p.id === leaderNode?.id));
   const explained = new Set(prone.map((p) => p.id));
+  if (leaderLossy && leaderNode) explained.add(leaderNode.id);
   check("device_errors", () =>
     prone.map((p) => ({
       code: "device_errors",

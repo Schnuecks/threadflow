@@ -26,6 +26,8 @@ export interface GraphNode {
   model?: string;
   /** Room, from Home Assistant when connected */
   area?: string;
+  /** Other routers route to it, but it did not answer the diagnostics itself */
+  silent?: boolean;
   /** Marked as a known problem */
   known?: { reason: string; until?: number };
   /** Unicast packets per minute (sent + received) between the last two diagnostics, routers only */
