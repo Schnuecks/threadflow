@@ -116,6 +116,20 @@ export function toParsedCode(r: any): ParsedCode {
 }
 
 /** Check a request against the node it targets; returns the arguments for the Matter server */
+/**
+ * What went wrong while commissioning, from the Matter server's message: its own reason is often
+ * just "other". The answer decides what the user is told to do next.
+ */
+export function commissionReason(message: string, reason?: string): string {
+  if (reason && reason !== "other") return reason;
+  // joined the Thread network over Bluetooth, but was not reachable over IP in time; the device
+  // keeps half a setup and needs a factory reset before the next try
+  if (/did not acknowledge/i.test(message)) return "joined-unreachable";
+  if (/timeout connecting to|connection_failed|no ble device|connection slot/i.test(message)) return "bluetooth-connect";
+  if (/no device could be commissioned/i.test(message)) return "attempts-failed";
+  return reason ?? "other";
+}
+
 export function plan(req: ActionRequest, node: MatterNode | undefined): { command: string; args: Record<string, unknown>; timeout: number; detail?: string } {
   if (!node) throw new ActionError("unknown Matter node", 404);
   const node_id = node.node_id;
@@ -277,7 +291,7 @@ export class Actions {
     } catch (e) {
       record.ok = false;
       record.error = (e as Error).message;
-      record.reason = (e as { reason?: string }).reason ?? "other";
+      record.reason = commissionReason(record.error, (e as { reason?: string }).reason);
     }
     record.pending = false;
     this.print(`Commissioning ${record.ok ? `ok: node ${record.matterNodeId}` : `failed: ${record.reason}: ${record.error}`}`);

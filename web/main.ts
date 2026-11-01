@@ -1767,8 +1767,13 @@ async function commission(code: string, name: string) {
       <h2>${success ? t.done : t.failed}</h2>
       <div class="note ${success ? "ok" : "err"}">${esc(message)}${body.detail ? `<br><span class="muted">${esc(body.detail)}</span>` : ""}</div>
       ${!success && body.reason === "not-discovered" && !status?.matterServer.bluetooth ? `<p class="small">${t.bluetoothHelp}</p>` : ""}
-      <div class="buttons"><button class="btn primary" value="ok">OK</button></div>
+      <div class="buttons">${success ? "" : `<button class="btn" value="retry" id="retry">${icons.refresh}${t.retry}</button>`}<button class="btn primary" value="ok">OK</button></div>
     </form>`;
+  // same code and name again, e.g. after resetting the device
+  dialog.querySelector("#retry")?.addEventListener("click", (e) => {
+    e.preventDefault();
+    void commission(code, name);
+  });
   if (success) {
     // jump to the new device as soon as it shows up in the graph
     const nodeId = body.matterNodeId;
