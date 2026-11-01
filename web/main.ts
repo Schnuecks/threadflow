@@ -792,11 +792,11 @@ function deviceSection(n: N): string {
     `<button class="btn" data-action="${action}" ${!allowed || busy || !enabled ? "disabled" : ""} title="${esc(allowed ? title : t.readOnly)}">${label}</button>`;
   const history = actionLog.filter((a) => a.matterNodeId === n.matterNodeId).slice(0, 5);
   return `
+    ${firmwareSection(d)}
     <h3>${t.device}</h3>
     <dl>
-      ${row(t.software, d.softwareVersion)}
-      ${d.update ? `<dt>${t.firmwareUpdate}</dt><dd>${updateLink(d.update)}</dd>` : ""}
-      ${d.betaUpdate ? `<dt>${t.firmwareBeta}</dt><dd>${updateLink(d.betaUpdate)}</dd>` : ""}
+      ${d.firmwareListed ? "" : row(t.software, d.softwareVersion)}
+
       ${row(t.hardware, d.hardwareVersion)}
       ${row(t.channel, d.channel)}
       ${row(t.rebootCount, d.rebootCount)}
@@ -1257,9 +1257,41 @@ function ring(score: number, size: number, stroke: number) {
 
 // ---------- Known problems: a device that is already dealt with (e.g. will be replaced) ----------
 
-/** Version, linked to the release notes when the vendor published some */
-const updateLink = (u: { version: string; notes?: string }) =>
-  u.notes && /^https:\/\//.test(u.notes) ? `<a href="${esc(u.notes)}" target="_blank" rel="noopener noreferrer">${esc(u.version)}</a>` : esc(u.version);
+/** Release notes link, naming the site it leads to */
+const notesLink = (u: { notes?: string }) => {
+  if (!u.notes || !/^https:\/\//.test(u.notes)) return "";
+  return ` · <a href="${esc(u.notes)}" target="_blank" rel="noopener noreferrer">${t.releaseNotes}</a> <span class="muted">(${esc(new URL(u.notes).host)})</span>`;
+};
+
+/**
+ * Firmware: installed version, then each channel on its own line, official and beta (test net), with
+ * where the information comes from. "Current" is only claimed when the product is listed at all.
+ */
+function firmwareSection(d: NonNullable<GraphNode["device"]>) {
+  const listed = d.firmwareListed;
+  if (!listed) return "";
+  const channel = (label: string, isListed: boolean | undefined, u: { version: string; notes?: string } | undefined, beta: boolean) => {
+    const state =
+      isListed === undefined
+        ? `<span class="muted">${t.fwChecking}</span>`
+        : !isListed
+          ? `<span class="muted">${t.fwNotListed}</span>`
+          : u
+            ? `<span class="fw-new${beta ? " beta" : ""}">${esc(u.version)} ${beta ? t.fwBetaAvailable : t.fwAvailable}</span>${notesLink(u)}`
+            : beta
+              ? `<span class="muted">${t.fwNoBeta}</span>`
+              : `<span class="fw-ok">✓ ${t.fwCurrent}</span>`;
+    return `<dt>${label}</dt><dd>${state}</dd>`;
+  };
+  return `
+    <h3>${t.firmware}</h3>
+    <dl>
+      <dt>${t.fwInstalled}</dt><dd>${esc(d.softwareVersion ?? "–")}</dd>
+      ${channel(t.fwOfficial, listed.main, d.update, false)}
+      ${listed.test !== undefined || d.betaUpdate ? channel(t.fwBeta, listed.test, d.betaUpdate, true) : ""}
+    </dl>
+    <p class="muted small fw-source">${t.fwSource}</p>`;
+}
 
 function knownSection(n: N) {
   if (n.known)

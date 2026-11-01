@@ -74,6 +74,15 @@ export class Firmware {
     return out;
   }
 
+  /** Whether the product is listed on each net: undefined while it has not been looked up yet */
+  listed(vid: number, pid: number): { main?: boolean; test?: boolean } {
+    const one = (net: keyof typeof NETS) => {
+      const l = this.lists.get(`${net}/${vid}/${pid}`);
+      return l ? l.versions.length > 0 : undefined;
+    };
+    return { main: one("main"), test: this.nets.includes("test") ? one("test") : undefined };
+  }
+
   /** Look up the given products in the background; versions at or below `current` are not fetched */
   refresh(products: { vid: number; pid: number; current: number }[]) {
     if (this.busy) return;
