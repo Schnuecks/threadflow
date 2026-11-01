@@ -222,3 +222,11 @@ test("a router that falls silent keeps its last known identity and name", () => 
   const anon = buildGraph({ diagnostics: quiet, borderRouters: [], nodes, addresses }).nodes.find((n) => n.rloc16 === 0x0800)!;
   assert.match(anon.name, /^Router 0x0800$/);
 });
+
+test("radio queries are shifted by up to a tenth of the interval, at most five minutes", async () => {
+  const { diagJitter } = await import("../src/server/collector.ts");
+  assert.equal(diagJitter(3_600_000, 1), 300_000);
+  assert.equal(diagJitter(3_600_000, 0), -300_000);
+  assert.equal(diagJitter(300_000, 1), 30_000);
+  assert.equal(diagJitter(300_000, 0.5), 0);
+});
