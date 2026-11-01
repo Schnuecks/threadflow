@@ -88,6 +88,10 @@ const ATTR_NEIGHBORS = "0/53/7";
 // Basic Information cluster
 const ATTR_VENDOR = "0/40/1";
 const ATTR_PRODUCT = "0/40/3";
+const text = (v: unknown) => (v != null && String(v).trim() ? String(v).trim() : undefined);
+/** Vendor and product name from the Basic Information cluster */
+const matterVendor = (n: MatterNode) => text(n.attributes[ATTR_VENDOR]);
+const matterModel = (n: MatterNode) => text(n.attributes[ATTR_PRODUCT]);
 const ATTR_LABEL = "0/40/5";
 // ICD Management cluster: present on devices that sleep most of the time
 const ICD_PREFIX = "0/70/";
@@ -237,8 +241,8 @@ export function buildGraph(input: TopologyInput): Graph {
         available: mn ? mn.available : true,
         extAddress: ext,
         rloc16: r.rloc16,
-        vendor: br?.vendorName ?? r.vendorName,
-        model: br?.modelName ?? r.vendorModel,
+        vendor: br?.vendorName ?? (mn ? matterVendor(mn) : undefined) ?? r.vendorName,
+        model: br?.modelName ?? (mn ? matterModel(mn) : undefined) ?? r.vendorModel,
         matterNodeId: mn?.node_id,
         threadAlive: true,
         device: mn ? deviceDetails(mn) : undefined,
@@ -358,8 +362,8 @@ export function buildGraph(input: TopologyInput): Graph {
       available: n.available,
       matterNodeId: n.node_id,
       device: deviceDetails(n),
-      vendor: n.attributes[ATTR_VENDOR] != null ? String(n.attributes[ATTR_VENDOR]) : undefined,
-      model: n.attributes[ATTR_PRODUCT] != null ? String(n.attributes[ATTR_PRODUCT]) : undefined,
+      vendor: matterVendor(n),
+      model: matterModel(n),
     });
     idOfMatter.set(n.node_id, id);
   }

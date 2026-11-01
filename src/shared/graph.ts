@@ -240,6 +240,8 @@ export interface HealthReport {
   observedSince?: number;
   /** false: history lives in memory only and is lost on restart */
   persistent: boolean;
+  /** The latest diagnostics were incomplete; these findings are from before */
+  incomplete?: boolean;
   /** Events before this point are ignored, because someone acknowledged them */
   acknowledgedAt?: number;
   /** Announced channel/dataset change, for the countdown */
