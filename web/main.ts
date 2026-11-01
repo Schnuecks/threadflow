@@ -795,6 +795,8 @@ function deviceSection(n: N): string {
     <h3>${t.device}</h3>
     <dl>
       ${row(t.software, d.softwareVersion)}
+      ${d.update ? `<dt>${t.firmwareUpdate}</dt><dd>${updateLink(d.update)}</dd>` : ""}
+      ${d.betaUpdate ? `<dt>${t.firmwareBeta}</dt><dd>${updateLink(d.betaUpdate)}</dd>` : ""}
       ${row(t.hardware, d.hardwareVersion)}
       ${row(t.channel, d.channel)}
       ${row(t.rebootCount, d.rebootCount)}
@@ -1254,6 +1256,10 @@ function ring(score: number, size: number, stroke: number) {
 }
 
 // ---------- Known problems: a device that is already dealt with (e.g. will be replaced) ----------
+
+/** Version, linked to the release notes when the vendor published some */
+const updateLink = (u: { version: string; notes?: string }) =>
+  u.notes && /^https:\/\//.test(u.notes) ? `<a href="${esc(u.notes)}" target="_blank" rel="noopener noreferrer">${esc(u.version)}</a>` : esc(u.version);
 
 function knownSection(n: N) {
   if (n.known)

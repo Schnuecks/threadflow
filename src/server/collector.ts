@@ -11,6 +11,7 @@ import type { History } from "./history.ts";
 import { buildNetwork, decodeDataset, type Dataset } from "./network.ts";
 import { MatterClient } from "./matter.ts";
 import { otbrActiveDataset, otbrNode, otbrPending, type OtbrNode, type PendingChange } from "./otbr.ts";
+import { updatesFor, type Firmware } from "./firmware.ts";
 import { buildGraph, isThreadNode, trafficRate, type BorderRouter, type DiagNetwork, type MatterNode, type TopologyInput, type TrafficSample } from "./topology.ts";
 
 export interface CollectorOptions {
@@ -28,6 +29,8 @@ export interface CollectorOptions {
   history: History;
   /** Noise per channel from energy scans, if there are any */
   spectrum?: (allowed: number[] | undefined, current: number | undefined) => SpectrumInfo;
+  /** Firmware releases from the Matter DCL */
+  firmware?: Firmware;
   /** Names people gave their devices elsewhere (Home Assistant), by Matter node id */
   deviceName?: (matterNodeId: number) => { name: string; area?: string } | undefined;
   log: (...args: unknown[]) => void;
@@ -203,6 +206,7 @@ export class Collector {
         const k = known.find((k) => k.id === n.id || (k.matterNodeId != null && k.matterNodeId === n.matterNodeId));
         if (k) n.known = k.until ? { reason: k.reason, until: k.until } : { reason: k.reason };
       }
+      this.addFirmware();
       if (this.opts.deviceName)
         for (const n of this.graph.nodes) {
           const own = n.matterNodeId != null ? this.opts.deviceName(n.matterNodeId) : undefined;
@@ -270,6 +274,25 @@ export class Collector {
     } catch (e) {
       this.opts.log(`Doctor: ${(e as Error).message}`);
     }
+  }
+
+  /** Available firmware updates per device; unknown products are looked up in the background */
+  private addFirmware() {
+    const fw = this.opts.firmware;
+    if (!fw) return;
+    const products: { vid: number; pid: number; current: number }[] = [];
+    for (const n of this.graph.nodes) {
+      const a = n.matterNodeId != null ? this.nodes.get(n.matterNodeId)?.attributes : undefined;
+      const vid = Number(a?.["0/40/2"]);
+      const pid = Number(a?.["0/40/4"]);
+      const current = Number(a?.["0/40/9"]);
+      if (!a || !Number.isFinite(vid) || !Number.isFinite(pid) || !Number.isFinite(current) || !n.device) continue;
+      products.push({ vid, pid, current });
+      const { update, beta } = updatesFor(current, fw.releases(vid, pid));
+      if (update) n.device.update = update;
+      if (beta) n.device.betaUpdate = beta;
+    }
+    fw.refresh(products);
   }
 
   /** Keep routers that answered for an hour, so one that goes quiet is still recognised */

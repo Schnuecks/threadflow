@@ -265,6 +265,24 @@ const de: Record<string, Advice> = {
     steps: () => ["Jedes Gerät anklicken, mit „Identifizieren“ zuordnen und eindeutig umbenennen."],
     ok: "Keine doppelten Namen",
   },
+  updates_available: {
+    title: (p) =>
+      Number(p.count)
+        ? `${p.count} ${Number(p.count) === 1 ? "Gerät hat" : "Geräte haben"} ein Firmware-Update${Number(p.beta) ? `, ${p.beta} weitere eine Beta` : ""}`
+        : `${p.beta} ${Number(p.beta) === 1 ? "Gerät hat" : "Geräte haben"} eine Beta-Firmware`,
+    why: (p) =>
+      `${Number(p.count) ? `Offiziell freigegeben: ${p.names}. ` : ""}${Number(p.beta) ? `Nur im Testnetz der Matter-Allianz (Beta): ${p.betaNames}. ` : ""}Die Versionen stammen aus dem Verzeichnis, in dem Hersteller jede zertifizierte Firmware veröffentlichen.`,
+    steps: (p) => [
+      "Offizielle Updates installiert der Matter-Controller, in Home Assistant über die Update-Entität des Geräts.",
+      ...(Number(p.beta)
+        ? [
+            "Betas erreicht der Controller nur, wenn er das Testnetz abfragt, beim matter.js-Server mit ENABLE_TEST_NET_DCL=true. Das gilt dann für alle Geräte; Betas können neue Fehler mitbringen.",
+          ]
+        : []),
+      "Updates einzeln einspielen und ein paar Tage beobachten, statt alle auf einmal.",
+    ],
+    ok: "Alle Geräte auf dem neuesten Stand",
+  },
   firmware_mismatch: {
     title: (p) => `${p.model}: nicht alle auf Firmware ${p.newest}`,
     why: (p) => `Baugleiche Geräte laufen mit unterschiedlicher Firmware: ${p.names}. Neuere Firmware behebt oft Funk- und Stabilitätsprobleme.`,
@@ -482,6 +500,24 @@ const en: Record<string, Advice> = {
     why: () => "Identical names make devices easy to mix up, especially when troubleshooting or removing controllers.",
     steps: () => ["Click each device, tell them apart with “Identify” and give each a unique name."],
     ok: "No duplicate names",
+  },
+  updates_available: {
+    title: (p) =>
+      Number(p.count)
+        ? `${p.count} device${Number(p.count) === 1 ? " has" : "s have"} a firmware update${Number(p.beta) ? `, ${p.beta} more a beta` : ""}`
+        : `${p.beta} device${Number(p.beta) === 1 ? " has" : "s have"} a beta firmware`,
+    why: (p) =>
+      `${Number(p.count) ? `Officially released: ${p.names}. ` : ""}${Number(p.beta) ? `Only on the Matter test net (beta): ${p.betaNames}. ` : ""}The versions come from the ledger where vendors publish every certified firmware.`,
+    steps: (p) => [
+      "Official updates are installed by the Matter controller; in Home Assistant through the device's update entity.",
+      ...(Number(p.beta)
+        ? [
+            "The controller only sees betas when it queries the test net, for the matter.js server with ENABLE_TEST_NET_DCL=true. That applies to every device; betas can bring new bugs.",
+          ]
+        : []),
+      "Install updates one at a time and watch them for a few days rather than all at once.",
+    ],
+    ok: "All devices up to date",
   },
   firmware_mismatch: {
     title: (p) => `${p.model}: not all on firmware ${p.newest}`,

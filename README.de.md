@@ -28,6 +28,7 @@
 - **Explosion** (oder `E`) sprengt das Netz auseinander, sodass jede einzelne Verbindung zu sehen ist; **Fokus** (Doppelklick) blendet alles aus, was mehr als 1, 2 oder 3 Sprünge entfernt ist; verschobene Geräte bleiben, wo du sie ablegst
 - **Das ganze Netz:** Kanal, PAN-IDs, Mesh-Local-Präfix (nie die Schlüssel), Partitionen, OMR-Präfixe, alle Border Router und andere Thread-Netze in der Nähe
 - **Spektrum:** wie verrauscht jeder Thread-Kanal ist, gemessen mit dem Funkmodul deines Border Routers, und ob ein anderer Kanal deutlich ruhiger wäre
+- **Firmware-Updates:** für jedes Gerät, ob im Matter-Verzeichnis (DCL) eine neuere Firmware veröffentlicht ist und welche Betas im Testnetz warten, mit Release Notes, wo der Hersteller welche bereitstellt
 - **Namen aus Home Assistant:** die Namen und Räume, die du dort vergeben hast, statt der Werksnamen
 
 ### Verstehen, was los ist
@@ -78,6 +79,8 @@ Dann `http://<host>:8080` öffnen. ThreadFlow sucht den Matter-Server unter den 
 | `READ_ONLY` | `false` | `true` schaltet alle Geräte-Aktionen ab |
 | `THREADFLOW_LANG` | `en` | Sprache der Entitätsnamen in Home Assistant und der Benachrichtigungen (`de`, `en`) |
 | `PUBLIC_URL` | – | Adresse von ThreadFlow, verlinkt auf der Geräteseite in Home Assistant |
+| `FIRMWARE_CHECK` | `true` | Firmware-Updates in der Matter-DCL nachschlagen (gesendet werden nur Hersteller- und Produkt-ID) |
+| `FIRMWARE_BETA` | `true` | Auch Betas aus dem Testnetz der DCL anzeigen |
 | `AUTO_REVIVE` | `false` | `true` verbindet Geräte, deren Matter-Verbindung hängt (Funk lebt, Matter schweigt), selbst neu – höchstens einmal pro Stunde je Gerät |
 
 ### Home Assistant
