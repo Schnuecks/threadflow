@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { ActionError, normalizeCode, parseFabrics, plan, toParsedCode } from "../src/server/actions.ts";
+import { ActionError, commissionReason, normalizeCode, parseFabrics, plan, toParsedCode } from "../src/server/actions.ts";
 import type { MatterNode } from "../src/server/topology.ts";
 
 const lamp: MatterNode = { node_id: 16, available: true, attributes: { "0/53/1": 5, "0/40/5": "Lamp", "1/3/0": 0, "2/3/0": 0 } };
@@ -99,4 +99,16 @@ test("parsed QR code: Bluetooth only unless the device also announces itself on 
   assert.equal(toParsedCode(qr(0b100)).bluetoothOnly, false);
   assert.deepEqual(toParsedCode(qr(2)), { type: "qr", vendorId: 4476, productId: 1, flowType: 0, bluetoothOnly: true, count: 1 });
   assert.deepEqual(toParsedCode({ type: "manual", short_discriminator: 1, setup_pin_code: 2 }), { type: "manual", vendorId: undefined, productId: undefined, count: 1 });
+});
+
+test("commissioning errors are sorted into what to do next", () => {
+  assert.equal(commissionReason("1: Commission failed: Peer did not acknowledge our message (timed out after 55.3s)", "other"), "joined-unreachable");
+  assert.equal(commissionReason("connection_failed: Timeout connecting to ED:F5:84:02:65:A3"), "bluetooth-connect");
+  assert.equal(
+    commissionReason("discovery of node with discriminator 15 failed: No device could be commissioned (2 of 2 started attempt(s) failed, 2 discovered)", "other"),
+    "attempts-failed",
+  );
+  // the server's own reason wins when it has one
+  assert.equal(commissionReason("whatever", "not-discovered"), "not-discovered");
+  assert.equal(commissionReason("something new", "other"), "other");
 });

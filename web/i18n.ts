@@ -237,7 +237,12 @@ const en = {
     "attestation-rejected": "The device failed the authenticity check.",
     timeout: "The device did not answer in time. Bring it closer and try again.",
     "bluetooth-needed": "This device can only be reached over Bluetooth, which the Matter server has not enabled.",
+    "joined-unreachable":
+      "The device joined the Thread network, but could not be reached over it in time. It now holds half a setup: factory reset it, then try again. The second attempt usually works.",
+    "bluetooth-connect": "The device was found, but the Bluetooth connection failed. Switch it off and on again, keep it close to the Matter server and try again.",
+    "attempts-failed": "The device was found, but every attempt failed. It probably holds an earlier, unfinished setup: factory reset it, then try again.",
   } as Record<string, string>,
+  retry: "Try again",
 };
 
 const de: typeof en = {
@@ -477,7 +482,12 @@ const de: typeof en = {
     "attestation-rejected": "Das Gerät hat die Echtheitsprüfung nicht bestanden.",
     timeout: "Das Gerät hat nicht rechtzeitig geantwortet. Bring es näher heran und versuch es noch einmal.",
     "bluetooth-needed": "Dieses Gerät ist nur über Bluetooth erreichbar, und das ist am Matter-Server nicht eingeschaltet.",
+    "joined-unreachable":
+      "Das Gerät ist ins Thread-Netz gegangen, war darüber aber nicht rechtzeitig erreichbar. Es ist jetzt halb eingerichtet: auf Werkseinstellungen zurücksetzen und erneut versuchen. Der zweite Versuch klappt meistens.",
+    "bluetooth-connect": "Das Gerät wurde gefunden, aber die Bluetooth-Verbindung kam nicht zustande. Kurz stromlos machen, nah am Matter-Server lassen und erneut versuchen.",
+    "attempts-failed": "Das Gerät wurde gefunden, aber alle Versuche sind gescheitert. Vermutlich hängt noch eine abgebrochene Einrichtung drin: auf Werkseinstellungen zurücksetzen und erneut versuchen.",
   } as Record<string, string>,
+  retry: "Erneut versuchen",
 };
 
 export const lang = navigator.language.toLowerCase().startsWith("de") ? "de" : "en";
