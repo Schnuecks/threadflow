@@ -51,7 +51,7 @@ const neighbor = (ext: bigint, rloc16: number, rssi: number, fer = 0, isChild = 
 });
 
 const nodes: MatterNode[] = [
-  { node_id: 5, available: true, attributes: { "0/53/1": 5, "0/40/5": "Lamp", "0/53/7": [neighbor(BigInt("0x" + EXT_BR), 0x0400, -70, 12)] } },
+  { node_id: 5, available: true, attributes: { "0/53/1": 5, "0/40/5": "Lamp", "0/40/1": "IKEA of Sweden", "0/40/3": "KAJPLATS E14", "0/53/7": [neighbor(BigInt("0x" + EXT_BR), 0x0400, -70, 12)] } },
   { node_id: 6, available: true, attributes: { "0/53/1": 4, "0/40/5": "", "0/40/3": "Smart Plug" } },
   { node_id: 7, available: false, attributes: { "0/53/1": 2, "0/40/5": "Sensor", "0/70/0": 1, "0/53/7": [neighbor(BigInt("0x" + EXT_LAMP), 0x0800, -80)] } },
   {
@@ -161,6 +161,14 @@ test("traffic rate: packets per minute, nothing for restarts or the same snapsho
   assert.equal(trafficRate(undefined, { packets: 200, at: 10_000 }), undefined);
 });
 
+test("diagnostics that shrank to less than half look incomplete", async () => {
+  const { looksIncomplete } = await import("../src/server/collector.ts");
+  assert.equal(looksIncomplete(0, 1), true); // first start, cache with one router
+  assert.equal(looksIncomplete(17, 7), true);
+  assert.equal(looksIncomplete(17, 12), false);
+  assert.equal(looksIncomplete(3, 2), false);
+});
+
 test("router count for the quick retry ignores children", async () => {
   const { routerCount } = await import("../src/server/collector.ts");
   assert.equal(routerCount(diagnostics), 2);
@@ -187,5 +195,8 @@ test("routers matched to a Matter node have a live radio; failed reads are carri
   const lamp = g.nodes.find((n) => n.matterNodeId === 5)!;
   assert.equal(lamp.threadAlive, true);
   assert.equal(lamp.unresponsive, 2);
+  // vendor and model come from the Matter device, also for routers found in the diagnostics
+  assert.equal(lamp.vendor, "IKEA of Sweden");
+  assert.equal(lamp.model, "KAJPLATS E14");
   assert.equal(g.nodes.find((n) => n.matterNodeId === 7)!.threadAlive, undefined);
 });

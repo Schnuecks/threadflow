@@ -1350,6 +1350,7 @@ function renderHealth(panel: HTMLElement) {
         <div><b style="color:${scoreColor(h.score)}">${h.score}</b><span>${esc(scoreWord(h.score))}</span></div>
       </div>
       ${h.persistent ? "" : `<div class="note warn small">${t.notPersistent}</div>`}
+      ${h.incomplete ? `<div class="note small">${t.healthIncomplete}</div>` : ""}
       <div class="ack">
         ${h.acknowledgedAt ? `<span class="muted small">${esc(t.acknowledgedSince(when(h.acknowledgedAt)))}</span><button class="btn small" id="unack">${t.unacknowledge}</button>` : `<span class="muted small">${t.acknowledgeHint}</span>`}
         <button class="btn small primary" id="ack">${icons.flag}${t.acknowledge}</button>

@@ -48,6 +48,9 @@ const RETRY_AFTER = 60_000;
 export const routerCount = (nets: DiagNetwork[]) =>
   nets.reduce((n, net) => n + (net.nodes ?? []).filter((r) => (r.rloc16 & 0x1ff) === 0).length, 0);
 
+/** Empty or suddenly much smaller than before: more likely a moment of change than the real mesh */
+export const looksIncomplete = (before: number, after: number) => after < 2 || (before >= 4 && after < before / 2);
+
 type Listener = (type: "graph" | "status" | "action" | "health" | "markers", data: unknown) => void;
 
 export class Collector {
@@ -57,6 +60,8 @@ export class Collector {
   private dataset: Dataset | undefined;
   private pending: PendingChange | undefined;
   private lastSnapshot = 0;
+  /** The diagnostics look broken (empty or suddenly much smaller): no events and no new findings */
+  private incomplete = false;
   status: SourceStatus;
 
   private matter: MatterClient | undefined;
@@ -217,6 +222,15 @@ export class Collector {
         otbr: this.otbr,
         pending: this.pending && this.pending.at > Date.now() - 60_000 ? this.pending : undefined,
       });
+      // Half a mesh would look like outages, a split network and a lonely border router: keep the
+      // last findings until the diagnostics are complete again
+      if (this.incomplete) {
+        if (this.health) {
+          this.health = { ...this.health, incomplete: true };
+          this.emit("health", this.health);
+        }
+        return;
+      }
       const collectedAt = this.graph.networks[0]?.collectedAt ?? 0;
       // samples only for a new diagnostics snapshot; events on every change
       const snapshot = collectedAt > this.lastSnapshot;
@@ -386,6 +400,7 @@ export class Collector {
       // radio takes a minute or more
       if (radio && !this.diagnostics.length) {
         this.diagnostics = await this.readDiagnostics(matter, false);
+        this.incomplete = routerCount(this.diagnostics) < 2;
         // without the addresses Matter routers cannot be matched to their entry in the diagnostics,
         // they would show up as anonymous routers plus separate devices for a minute
         await this.readAddresses(matter);
@@ -400,7 +415,8 @@ export class Collector {
         // restarting, channel switch, partition merge): ask again in a minute instead of showing
         // the gap until the next regular refresh
         const after = routerCount(this.diagnostics);
-        if (after < 2 || (before >= 4 && after < before / 2)) {
+        this.incomplete = looksIncomplete(before, after);
+        if (this.incomplete) {
           this.opts.log(`Diagnostics show ${after} router(s) (before ${before}), asking again in a minute`);
           this.lastRadio = Date.now() - this.opts.diagRefresh + RETRY_AFTER;
         }
