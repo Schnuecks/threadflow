@@ -209,6 +209,18 @@ async function postRefresh(req: http.IncomingMessage, res: http.ServerResponse) 
   json(res, 200, { ok: true });
 }
 
+async function postDismiss(req: http.IncomingMessage, res: http.ServerResponse) {
+  if (!sameOrigin(req)) return json(res, 403, { error: "cross-origin request refused" });
+  try {
+    const key = String((await readJson(req)).key ?? "");
+    if (!key) return json(res, 400, { error: "which finding?" });
+    collector.dismiss(key, req.method === "POST");
+    json(res, 200, { ok: true });
+  } catch (e) {
+    json(res, 400, { error: (e as Error).message });
+  }
+}
+
 async function postKnown(req: http.IncomingMessage, res: http.ServerResponse, id: string) {
   if (!sameOrigin(req)) return json(res, 403, { error: "cross-origin request refused" });
   try {
@@ -266,6 +278,7 @@ const server = http.createServer((req, res) => {
   if (url.pathname === "/api/actions" && req.method === "POST") return void postAction(req, res);
   if (url.pathname === "/api/parse-code" && req.method === "POST") return void postParseCode(req, res);
   if (url.pathname === "/api/refresh" && req.method === "POST") return void postRefresh(req, res);
+  if (url.pathname === "/api/dismiss" && (req.method === "POST" || req.method === "DELETE")) return void postDismiss(req, res);
   const known = /^\/api\/known\/([^/]+)$/.exec(url.pathname);
   if (known && (req.method === "POST" || req.method === "DELETE")) return void postKnown(req, res, decodeURIComponent(known[1]));
   if (url.pathname === "/api/health/acknowledge" && (req.method === "POST" || req.method === "DELETE")) {

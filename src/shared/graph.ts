@@ -227,6 +227,10 @@ export interface Finding {
   params?: Record<string, string | number>;
   /** All its devices are marked as a known problem: shown, but not counted or notified */
   known?: boolean;
+  /** Info findings: identifies this content, to mark it as done */
+  key?: string;
+  /** Marked as done by the user; comes back when its content changes */
+  dismissed?: boolean;
 }
 
 /** A device marked as a known problem, e.g. "will be replaced" */

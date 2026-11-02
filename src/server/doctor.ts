@@ -20,6 +20,8 @@ export interface DoctorInput {
   spectrum?: SpectrumInfo;
   /** Graph node ids marked as a known problem */
   known?: Set<string>;
+  /** Info findings marked as done, by their key */
+  dismissed?: Set<string>;
   now?: number;
 }
 
@@ -528,6 +530,14 @@ export function diagnose(input: DoctorInput): { score: number; findings: Finding
 
   const order: Record<Severity, number> = { critical: 0, warning: 1, info: 2 };
   findings.sort((a, b) => order[a.severity] - order[b.severity]);
+  for (const f of findings) {
+    if (f.severity !== "info") continue;
+    f.key = `${f.code}|${JSON.stringify(f.params ?? {})}`;
+    if (input.dismissed?.has(f.key)) {
+      f.known = true;
+      f.dismissed = true;
+    }
+  }
   if (input.known?.size)
     for (const f of findings) if (f.nodes.length && f.nodes.every((id) => input.known!.has(id))) f.known = true;
   // known ones last
