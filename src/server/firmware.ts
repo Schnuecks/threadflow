@@ -50,6 +50,8 @@ export class Firmware {
   private log: (...a: unknown[]) => void;
   private lists = new Map<string, { at: number; versions: number[] }>();
   private details = new Map<string, FirmwareRelease | null>();
+  /** Products on the main net without any firmware: registered as a model, or not known at all */
+  private registered = new Map<string, boolean>();
   private busy = false;
   /** Called when new releases were learned */
   onChange: () => void = () => {};
@@ -75,12 +77,12 @@ export class Firmware {
   }
 
   /** Whether the product is listed on each net: undefined while it has not been looked up yet */
-  listed(vid: number, pid: number): { main?: boolean; test?: boolean } {
+  listed(vid: number, pid: number): { main?: boolean; test?: boolean; registered?: boolean } {
     const one = (net: keyof typeof NETS) => {
       const l = this.lists.get(`${net}/${vid}/${pid}`);
       return l ? l.versions.length > 0 : undefined;
     };
-    return { main: one("main"), test: this.nets.includes("test") ? one("test") : undefined };
+    return { main: one("main"), test: this.nets.includes("test") ? one("test") : undefined, registered: this.registered.get(`${vid}/${pid}`) };
   }
 
   /** Look up the given products in the background; versions at or below `current` are not fetched */
@@ -108,6 +110,9 @@ export class Firmware {
           const body = await this.get(net, `/dcl/model/versions/${vid}/${pid}`);
           const versions: number[] = body?.modelVersions?.softwareVersions ?? [];
           this.lists.set(key, { at: Date.now(), versions });
+          changed = true;
+          if (net === "main" && !versions.length && !this.registered.has(`${vid}/${pid}`))
+            this.registered.set(`${vid}/${pid}`, Boolean((await this.get(net, `/dcl/model/models/${vid}/${pid}`))?.model));
         }
         for (const v of this.lists.get(key)!.versions) {
           if (v <= current || this.details.has(`${key}/${v}`)) continue;

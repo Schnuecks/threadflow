@@ -80,6 +80,8 @@ export interface TopologyInput {
   /** Routers known from elsewhere, e.g. the OpenThread border router's REST API. The Matter server's
    *  diagnostics sometimes miss the border router it talks through. */
   knownRouters?: { extAddress: string; rloc16: number }[];
+  /** Extended address of Matter devices seen in earlier diagnostics: they keep it as their id when missing */
+  knownIds?: Map<number, string>;
   /** Routers seen answering in earlier diagnostics, so one that falls silent keeps its name and identity */
   recentRouters?: { extAddress: string; rloc16: number; name: string; kind: GraphNode["kind"]; matterNodeId?: number }[];
   now?: number;
@@ -358,9 +360,13 @@ export function buildGraph(input: TopologyInput): Graph {
 
   // 2. Matter devices that are not routers in the diagnostics: end devices, or routers missing from
   //    an outdated diagnostics snapshot
+  const missing = new Set<number>();
   for (const n of threadNodes) {
     if (idOfMatter.has(n.node_id)) continue;
-    const id = `matter:${n.node_id}`;
+    // Devices come and go from the diagnostics (a lamp changing between router and REED); the id stays
+    const known = input.knownIds?.get(n.node_id);
+    const id = known && !nodes.has(known) ? known : `matter:${n.node_id}`;
+    missing.add(n.node_id);
     const matterRole = MATTER_ROLES[Number(n.attributes[ATTR_ROLE])];
     const sleepy = Object.keys(n.attributes).some((k) => k.startsWith(ICD_PREFIX));
     nodes.set(id, {
@@ -372,6 +378,7 @@ export function buildGraph(input: TopologyInput): Graph {
       role: sleepy ? "sleepy_end_device" : matterRole === "router" || matterRole === "leader" || !matterRole ? "unknown" : matterRole,
       available: n.available,
       matterNodeId: n.node_id,
+      extAddress: id === known ? known : undefined,
       device: deviceDetails(n),
       vendor: matterVendor(n),
       model: matterModel(n),
@@ -389,7 +396,7 @@ export function buildGraph(input: TopologyInput): Graph {
     const table = neighbors(n);
     // A device that is neither a router nor in the diagnostics only gets a parent link if its
     // neighbor table names exactly one neighbor; REEDs list every router they hear.
-    const parentKnown = me.startsWith("matter:") && table.length === 1;
+    const parentKnown = missing.has(n.node_id) && table.length === 1;
     for (const x of table) {
       const other = byExt(x.ext) ?? (x.rloc16 != null ? idByRloc.get(x.rloc16) : undefined);
       if (!other || other === me) continue;
