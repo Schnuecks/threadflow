@@ -281,12 +281,12 @@ const de: Record<string, Advice> = {
   updates_available: {
     title: (p) =>
       Number(p.count)
-        ? `${p.count} ${Number(p.count) === 1 ? "Gerät hat" : "Geräte haben"} ein Firmware-Update${Number(p.beta) ? `, ${p.beta} weitere eine Beta` : ""}`
-        : `${p.beta} ${Number(p.beta) === 1 ? "Gerät hat" : "Geräte haben"} eine Beta-Firmware`,
+        ? `Für ${p.count} ${Number(p.count) === 1 ? "Gerät gibt" : "Geräte gibt"} es ein Firmware-Update${Number(p.beta) ? `, für ${p.beta} weitere eine Beta` : ""}`
+        : `Für ${p.beta} ${Number(p.beta) === 1 ? "Gerät gibt" : "Geräte gibt"} es eine Beta-Firmware`,
     why: (p) =>
       `${Number(p.count) ? `Offiziell freigegeben: ${p.names}. ` : ""}${Number(p.beta) ? `Nur im Testnetz der Matter-Allianz (Beta): ${p.betaNames}. ` : ""}Die Versionen stammen aus dem Verzeichnis, in dem Hersteller jede zertifizierte Firmware veröffentlichen.`,
     steps: (p) => [
-      "Offizielle Updates installiert der Matter-Controller, in Home Assistant über die Update-Entität des Geräts.",
+      ...(Number(p.count) ? ["Offizielle Updates installiert der Matter-Controller, in Home Assistant über die Update-Entität des Geräts."] : []),
       ...(Number(p.beta)
         ? [
             "Betas erreicht der Controller nur, wenn er das Testnetz abfragt, beim matter.js-Server mit ENABLE_TEST_NET_DCL=true. Das gilt dann für alle Geräte; Betas können neue Fehler mitbringen.",
@@ -530,12 +530,12 @@ const en: Record<string, Advice> = {
   updates_available: {
     title: (p) =>
       Number(p.count)
-        ? `${p.count} device${Number(p.count) === 1 ? " has" : "s have"} a firmware update${Number(p.beta) ? `, ${p.beta} more a beta` : ""}`
-        : `${p.beta} device${Number(p.beta) === 1 ? " has" : "s have"} a beta firmware`,
+        ? `A firmware update is available for ${p.count} device${Number(p.count) === 1 ? "" : "s"}${Number(p.beta) ? `, a beta for ${p.beta} more` : ""}`
+        : `A beta firmware is available for ${p.beta} device${Number(p.beta) === 1 ? "" : "s"}`,
     why: (p) =>
       `${Number(p.count) ? `Officially released: ${p.names}. ` : ""}${Number(p.beta) ? `Only on the Matter test net (beta): ${p.betaNames}. ` : ""}The versions come from the ledger where vendors publish every certified firmware.`,
     steps: (p) => [
-      "Official updates are installed by the Matter controller; in Home Assistant through the device's update entity.",
+      ...(Number(p.count) ? ["Official updates are installed by the Matter controller; in Home Assistant through the device's update entity."] : []),
       ...(Number(p.beta)
         ? [
             "The controller only sees betas when it queries the test net, for the matter.js server with ENABLE_TEST_NET_DCL=true. That applies to every device; betas can bring new bugs.",
