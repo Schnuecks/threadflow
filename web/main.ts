@@ -4,6 +4,7 @@ import SpriteText from "three-spritetext";
 import { forceX, forceY, forceZ } from "d3-force-3d";
 import { renderSVG } from "uqr";
 import { adviceFor } from "./doctor-texts.ts";
+import { criticalRouters, simulateOutage, type Outage } from "../src/shared/whatif.ts";
 import { lineChart, sparkline, spectrumChart } from "./charts.ts";
 import type { SpectrumInfo } from "../src/shared/graph.ts";
 import type { ActionRecord, CommissioningWindow, Comparison, DeviceHistory, Finding, HealthReport, Marker, FabricInfo, NetworkInfo, ParsedCode, Graph, GraphLink, GraphNode, Role, SourceStatus } from "../src/shared/graph.ts";
@@ -404,12 +405,14 @@ const flowSignature = () =>
 // ---------- Focus ----------
 
 /** Double-clicking a device shows only what is within a few hops of it */
+/** Devices assumed to have failed in the simulation; nothing is sent to them */
+const whatIf = new Set<string>();
 let focusRoot: string | undefined;
 let focusHops = 2;
 let focusIds: Set<string> | undefined;
 let lastClick = { id: "", at: 0 };
 
-const inFocus = (id: string) => !focusIds || focusIds.has(id);
+const inFocus = (id: string) => (!focusIds || focusIds.has(id)) && !whatIf.has(id);
 
 function clickNode(n: N) {
   if (!inFocus(n.id)) return;
@@ -468,6 +471,50 @@ function renderFocusChip() {
     <button type="button" class="end" title="${t.close}" aria-label="${t.close}">${icons.close}</button>`;
   chip.querySelectorAll<HTMLButtonElement>("button[data-hops]").forEach((b) => b.addEventListener("click", () => setFocus(focusRoot, Number(b.dataset.hops))));
   chip.querySelector(".end")!.addEventListener("click", () => setFocus(undefined));
+}
+
+// ---------- What if: simulate devices failing ----------
+
+function outage(): Outage | undefined {
+  return whatIf.size ? simulateOutage(graph, whatIf) : undefined;
+}
+
+function toggleOutage(id: string) {
+  if (whatIf.has(id)) whatIf.delete(id);
+  else whatIf.add(id);
+  whatIfChanged();
+}
+
+function endWhatIf() {
+  whatIf.clear();
+  whatIfChanged();
+}
+
+function whatIfChanged() {
+  applyFocus();
+  updateMarkers();
+  renderWhatIf();
+  renderPanel();
+}
+
+function renderWhatIf() {
+  const chip = document.getElementById("whatif")!;
+  const o = outage();
+  chip.hidden = !o;
+  if (!o) return;
+  const names = (ids: string[]) => ids.map((id) => esc(nodesById.get(id)?.name ?? id)).join(", ");
+  const stranded = [...o.cutOff, ...o.strandedChildren];
+  chip.innerHTML = `
+    <header>${icons.alert}<b>${t.whatIfTitle}</b><span class="muted small">${t.whatIfNote}</span>
+      <button type="button" class="end" title="${t.whatIfEnd}" aria-label="${t.whatIfEnd}">${icons.close}</button></header>
+    <div class="chips">${o.failed.map((id) => `<button type="button" class="chip-node" data-restore="${esc(id)}">${esc(nodesById.get(id)?.name ?? id)} ${icons.close}</button>`).join("")}</div>
+    ${o.noBorderRouter ? `<p class="bad">${t.whatIfNoBr}</p>` : ""}
+    ${o.leaderLost ? `<p>${t.whatIfLeader}</p>` : ""}
+    ${stranded.length ? `<p class="bad"><b>${t.whatIfCutOff(stranded.length)}</b> ${names(stranded)}</p>` : ""}
+    ${o.orphans.length ? `<p class="warn"><b>${t.whatIfOrphans(o.orphans.length)}</b> ${names(o.orphans)}</p>` : ""}
+    ${!stranded.length && !o.orphans.length && !o.noBorderRouter ? `<p class="good">${t.whatIfFine}</p>` : ""}`;
+  chip.querySelector(".end")!.addEventListener("click", endWhatIf);
+  chip.querySelectorAll<HTMLButtonElement>("[data-restore]").forEach((b) => b.addEventListener("click", () => toggleOutage(b.dataset.restore!)));
 }
 
 // ---------- State ----------
@@ -578,6 +625,7 @@ function update(next: Graph) {
   graph = next;
   const ids = new Set(next.nodes.map((n) => n.id));
   for (const id of nodesById.keys()) if (!ids.has(id)) nodesById.delete(id);
+  for (const id of whatIf) if (!ids.has(id)) whatIf.delete(id);
   const looksChanged: N[] = [];
   for (const n of next.nodes) {
     const cur = nodesById.get(n.id);
@@ -632,6 +680,7 @@ function update(next: Graph) {
   focusSet = neighborsOf(hovered ?? selected ?? "");
   refreshStyles();
   renderSummary();
+  renderWhatIf();
   renderPanel();
   renderEmpty();
 }
@@ -738,6 +787,7 @@ function renderPanel() {
       <button class="btn" id="focus-btn">${icons.radar}${t.focus}</button>
       ${(n as any).fx != null ? `<button class="btn" id="unpin">${icons.pin}${t.unpin}</button>` : ""}
       ${n.known ? "" : `<button class="btn" id="known-btn">${icons.flag}${t.knownMark}</button>`}
+      <button class="btn" id="whatif-btn" aria-pressed="${whatIf.has(n.id)}">${icons.alert}${whatIf.has(n.id) ? t.whatIfRestore : t.whatIfSimulate}</button>
     </div>
     ${knownSection(n)}
     ${radioSection(n)}
@@ -768,6 +818,7 @@ function renderPanel() {
   void fillCharts(n);
   panel.querySelector("#focus-btn")?.addEventListener("click", () => setFocus(n.id));
   bindKnown(panel, n);
+  panel.querySelector("#whatif-btn")?.addEventListener("click", () => toggleOutage(n.id));
   panel.querySelectorAll<HTMLButtonElement>("button[data-action]").forEach((b) =>
     b.addEventListener("click", () => askAction(n, b.dataset.action as ActionName)),
   );
@@ -1277,7 +1328,7 @@ function firmwareSection(d: NonNullable<GraphNode["device"]>) {
       isListed === undefined
         ? `<span class="muted">${t.fwChecking}</span>`
         : !isListed
-          ? `<span class="muted">${!beta && listed.registered ? t.fwOwnChannel : t.fwNotListed}</span>`
+          ? `<span class="muted">${beta ? t.fwNoBeta : listed.registered ? t.fwOwnChannel : t.fwNotListed}</span>`
           : u
             ? `<span class="fw-new${beta ? " beta" : ""}">${esc(u.version)} ${beta ? t.fwBetaAvailable : t.fwAvailable}</span>${notesLink(u)}`
             : beta
@@ -1393,6 +1444,7 @@ function findingCard(f: Finding, i: number) {
     <div class="actions" style="margin:0">
       ${f.action?.type === "interview" ? `<button class="btn small primary" data-revive="${f.action.matterNodeId}">${icons.refresh}${t.reconnect}</button>` : ""}
       ${f.nodes.length ? `<button class="btn small" data-show="${i}">${icons.radar}${t.showInMesh}</button>` : ""}
+      ${f.code === "single_point" || f.code === "single_border_router" ? `<button class="btn small" data-simulate="${esc(f.nodes[0] ?? "")}">${icons.alert}${t.whatIfSimulate}</button>` : ""}
     </div>
   </article>`;
 }
@@ -1460,6 +1512,7 @@ function renderHealth(panel: HTMLElement) {
     ack("POST")();
   });
   panel.querySelector("#unack")?.addEventListener("click", ack("DELETE"));
+  panel.querySelectorAll<HTMLButtonElement>("button[data-simulate]").forEach((b) => b.addEventListener("click", () => toggleOutage(b.dataset.simulate!)));
   panel.querySelectorAll<HTMLButtonElement>("button[data-revive]").forEach((b) =>
     b.addEventListener("click", () => {
       b.disabled = true;
@@ -1506,7 +1559,12 @@ function updateMarkers() {
   // links that are no longer affected get their own colour back
   for (const l of graph.links) if (problemLinks.has(`${l.source}|${l.target}`)) linkMaterials.get(linkKey(l))?.color.set(baseColor(l));
   problemLinks.clear();
-  for (const f of health?.findings ?? []) {
+  const sim = outage();
+  if (sim) {
+    for (const id of [...sim.cutOff, ...sim.strandedChildren]) sev.set(id, "critical");
+    for (const id of sim.orphans) sev.set(id, "warning");
+  }
+  for (const f of sim ? [] : (health?.findings ?? [])) {
     if (f.severity === "info") continue;
     // known problems get a grey ring and leave their links alone
     const s = f.known ? "known" : f.severity;
@@ -1569,6 +1627,20 @@ async function openNetwork() {
   if (networkView) renderPanel();
 }
 
+/** Which routers the mesh would miss most; a click simulates the failure */
+function criticalSection() {
+  const list = criticalRouters(graph);
+  if (!list.length) return "";
+  return `<h3>${t.criticalRouters}</h3>
+    <p class="muted small">${t.criticalHint}</p>
+    <ul class="rows" style="margin-bottom:18px">${list
+      .map(
+        (r) => `<li class="link" data-simulate-row="${esc(r.id)}"><span class="name">${esc(nodesById.get(r.id)?.name ?? r.id)}</span>
+          <span class="val small">${[r.cutOff ? t.criticalCut(r.cutOff) : "", r.orphans ? t.criticalOrphans(r.orphans) : ""].filter(Boolean).join(" · ")}</span></li>`,
+      )
+      .join("")}</ul>`;
+}
+
 function renderNetwork(panel: HTMLElement) {
   panel.hidden = false;
   const v = networkView!;
@@ -1612,6 +1684,7 @@ function renderNetwork(panel: HTMLElement) {
       <ul class="rows" style="margin-bottom:18px">${n.omrPrefixes
         .map((p) => `<li><span class="name mono">${esc(p.prefix)}</span><span class="val">${t.devicesIn(p.devices)}</span></li>`)
         .join("")}</ul>
+      ${criticalSection()}
       <h3>${t.borderRouters} (${n.borderRouters.length})</h3>
       <ul class="rows" style="margin-bottom:18px">${n.borderRouters
         .map(
@@ -1656,6 +1729,7 @@ function renderNetwork(panel: HTMLElement) {
       );
     }
   }
+  panel.querySelectorAll<HTMLElement>("[data-simulate-row]").forEach((el) => el.addEventListener("click", () => toggleOutage(el.dataset.simulateRow!)));
   panel.querySelector("#refresh")?.addEventListener("click", async (e) => {
     const btn = e.currentTarget as HTMLButtonElement;
     btn.disabled = true;

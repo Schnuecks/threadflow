@@ -1638,3 +1638,32 @@ dd {
 .fw-new { color: var(--fair); font-weight: 600; }
 .fw-new.beta { color: #b9a6ff; }
 .fw-source { margin: -6px 0 14px; line-height: 1.45; }
+
+.whatif {
+  position: fixed;
+  left: 50%;
+  bottom: 64px;
+  transform: translateX(-50%);
+  z-index: 6;
+  width: min(560px, calc(100vw - 32px));
+  max-height: 40vh;
+  overflow: auto;
+  padding: 12px 16px;
+  border-radius: 16px;
+  border: 1px solid rgba(255, 90, 106, 0.45);
+  background: rgba(10, 14, 26, 0.88);
+  backdrop-filter: blur(14px);
+  font-size: 13px;
+}
+.whatif[hidden] { display: none; }
+.whatif header { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; }
+.whatif header svg { width: 16px; height: 16px; color: var(--poor); flex: none; }
+.whatif header .muted { flex: 1; }
+.whatif .end { background: none; border: 0; color: var(--muted); cursor: pointer; padding: 2px; }
+.whatif .end svg { color: inherit; }
+.whatif .chips { margin-bottom: 8px; }
+.whatif .chip-node svg { width: 11px; height: 11px; }
+.whatif p { margin: 4px 0 0; line-height: 1.45; }
+.whatif p.bad b { color: var(--poor); }
+.whatif p.warn b { color: var(--fair); }
+.whatif p.good { color: var(--good); }
