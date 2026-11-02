@@ -160,7 +160,12 @@ const fg = new ForceGraph3D(el, { controlType: "orbit" })
 // Two layouts: compact, and exploded where everything flies apart so every link can be seen
 const EXPLODE = 2.6;
 let exploded = false;
-const layerForce = forceY((n: N) => (n.kind === "border_router" ? 85 : LAYER[n.role]) * (exploded ? EXPLODE : 1));
+// A border router on standby (REED) sits with the other standby devices: nothing would hold it up there
+const isActiveBr = (n: N) => n.kind === "border_router" && (n.role === "router" || n.role === "leader");
+const layerForce = forceY((n: N) => (isActiveBr(n) ? 85 : LAYER[n.role]) * (exploded ? EXPLODE : 1));
+/** Links per device: devices with hardly any are held closer to the mesh */
+const linkCount = new Map<string, number>();
+const gatherStrength = (base: number) => (n: N) => ((linkCount.get(n.id) ?? 0) <= 1 ? base * 3 : base);
 const gatherX = forceX(0);
 const gatherZ = forceZ(0);
 fg.d3Force("layer", layerForce);
@@ -178,8 +183,8 @@ function applyLayout() {
   layerForce.strength(e ? 0.05 : 0.12);
   // Exploded: strong repulsion between neighbours only, so the core spreads out while loosely
   // connected devices do not fly off into space
-  gatherX.strength(e ? 0.025 : 0.05);
-  gatherZ.strength(e ? 0.025 : 0.05);
+  (gatherX as any).strength(gatherStrength(e ? 0.025 : 0.05));
+  (gatherZ as any).strength(gatherStrength(e ? 0.025 : 0.05));
   (fg.d3Force("charge") as any).strength(e ? -650 : -140).distanceMax(e ? 420 : 220);
   (fg.d3Force("link") as any).distance((l: L) => (l.type === "child" ? 28 : 55) * (e ? EXPLODE : 1)).strength(e ? 0.15 : defaultLinkStrength);
 }
@@ -623,6 +628,8 @@ function flyTo(n: N) {
 function update(next: Graph) {
   const oldKeys = new Set([...nodesById.keys(), ...graph.links.map((l) => `${l.source}|${l.target}`)]);
   graph = next;
+  linkCount.clear();
+  for (const l of next.links) for (const id of [l.source, l.target]) linkCount.set(id, (linkCount.get(id) ?? 0) + 1);
   const ids = new Set(next.nodes.map((n) => n.id));
   for (const id of nodesById.keys()) if (!ids.has(id)) nodesById.delete(id);
   for (const id of whatIf) if (!ids.has(id)) whatIf.delete(id);

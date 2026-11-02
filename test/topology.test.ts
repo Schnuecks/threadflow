@@ -242,3 +242,16 @@ test("a Matter device missing from the diagnostics keeps the id it had there", (
   // unknown devices stay as they were
   assert.equal(g.nodes.find((n) => n.matterNodeId === 8)!.id, "matter:8");
 });
+
+test("a router's neighbour table names its children, also those missing from the diagnostics", () => {
+  const child = "AAAAAAAAAAAAAA08";
+  const withChild = nodes.map((n) =>
+    n.node_id === 5 ? { ...n, attributes: { ...n.attributes, "0/53/7": [...(n.attributes["0/53/7"] as unknown[]), neighbor(BigInt("0x" + child), 0x0802, -50, 0, true)] } } : n,
+  );
+  const g = buildGraph({ diagnostics, borderRouters: [], nodes: withChild, addresses, knownIds: new Map([[8, child]]) });
+  const l = g.links.find((x) => x.target === child);
+  assert.equal(l?.type, "child");
+  assert.equal(l?.source, EXT_LAMP);
+  // the weaker of what both sides report
+  assert.equal(l?.rssi, -65);
+});
