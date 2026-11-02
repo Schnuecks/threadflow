@@ -42,7 +42,7 @@ const en = {
   roles: {
     leader: "Leader",
     router: "Router",
-    reed: "Router-eligible end device",
+    reed: "Standby router (REED)",
     end_device: "End device",
     sleepy_end_device: "Sleepy end device",
     unknown: "Unknown",
@@ -324,7 +324,7 @@ const de: typeof en = {
   roles: {
     leader: "Leader",
     router: "Router",
-    reed: "Router-fähiges Endgerät",
+    reed: "Router im Standby (REED)",
     end_device: "Endgerät",
     sleepy_end_device: "Schlafendes Endgerät",
     unknown: "Unbekannt",

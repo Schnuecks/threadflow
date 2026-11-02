@@ -403,12 +403,19 @@ export function buildGraph(input: TopologyInput): Graph {
       const key = linkKey(me, other);
       let link = links.get(key);
       if (!link) {
-        // Routers' links come from the route table, children of routers are counted there
-        if (isRouter || x.isChild || !parentKnown) continue;
-        link = { source: other, target: me, type: "child", lqIn: x.lqi };
-        links.set(key, link);
-        const parent = nodes.get(other);
-        if (parent?.hiddenChildren) parent.hiddenChildren--;
+        if (isRouter && x.isChild) {
+          // A router names its own children for certain, also those missing from the diagnostics
+          link = { source: me, target: other, type: "child", lqIn: x.lqi };
+          links.set(key, link);
+          if (meNode.hiddenChildren) meNode.hiddenChildren--;
+        } else {
+          // Routers' links come from the route table, children of routers are counted there
+          if (isRouter || x.isChild || !parentKnown) continue;
+          link = { source: other, target: me, type: "child", lqIn: x.lqi };
+          links.set(key, link);
+          const parent = nodes.get(other);
+          if (parent?.hiddenChildren) parent.hiddenChildren--;
+        }
       }
       if (x.rssi != null && x.rssi !== -128 && x.rssi !== 127) link.rssi = link.rssi == null ? x.rssi : Math.min(link.rssi, x.rssi);
       if (x.frameErrorRate != null) link.frameErrorRate = Math.max(link.frameErrorRate ?? 0, x.frameErrorRate);
