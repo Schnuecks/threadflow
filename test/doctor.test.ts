@@ -374,3 +374,26 @@ test("extended addresses of Matter devices are remembered", () => {
   h.rememberMatterIds({ networks: [], nodes: [node("AAAA", { matterNodeId: 5, extAddress: "AAAA" }), node("matter:6", { matterNodeId: 6 })], links: [], builtAt: 0 });
   assert.deepEqual([...h.matterIds()], [[5, "AAAA"]]);
 });
+
+test("an info finding marked as done stays away until its content changes", () => {
+  const net = (channel: number) => ({ dataset: { channel }, partitions: [], omrPrefixes: [], borderRouters: [] }) as unknown as NetworkInfo;
+  const first = diagnose(input({ network: net(25) })).findings.find((f) => f.code === "wifi_overlap")!;
+  assert.ok(first.key && !first.known);
+  const done = diagnose(input({ network: net(25), dismissed: new Set([first.key!]) }));
+  const f = done.findings.find((x) => x.code === "wifi_overlap")!;
+  assert.equal(f.known, true);
+  assert.equal(f.dismissed, true);
+  // another channel is another note
+  assert.equal(diagnose(input({ network: net(15), dismissed: new Set([first.key!]) })).findings.find((x) => x.code === "wifi_overlap")?.known, undefined);
+  // warnings cannot be marked as done
+  const r = diagnose(input({ restarts: new Map([["lamp1", 4]]) }));
+  assert.equal(r.findings.find((x) => x.code === "restarts")?.key, undefined);
+});
+
+test("notes marked as done are remembered and can be undone", () => {
+  const h = new History(undefined);
+  h.setDismissed("a|{}", true);
+  assert.deepEqual([...h.dismissed()], ["a|{}"]);
+  h.setDismissed("a|{}", false);
+  assert.equal(h.dismissed().size, 0);
+});

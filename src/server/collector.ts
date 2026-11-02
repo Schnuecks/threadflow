@@ -169,6 +169,12 @@ export class Collector {
     this.emit("status", this.status);
   }
 
+  /** Mark an info finding as done, or bring it back */
+  dismiss(key: string, done: boolean) {
+    this.opts.history.setDismissed(key, done);
+    this.examine();
+  }
+
   /** Past events no longer count (undefined: they count again); the doctor runs at once */
   acknowledge(at: number | undefined) {
     this.opts.history.acknowledge(at);
@@ -275,6 +281,7 @@ export class Collector {
         partitionChanges: [...history.counts("partition", since).values()].reduce((a, b) => a + b, 0),
         borderRouterApi: this.status.borderRouter.connected,
         spectrum: this.opts.spectrum?.(this.dataset?.channelMask, this.dataset?.channel),
+        dismissed: history.dismissed(),
         known: new Set(this.graph.nodes.filter((n) => n.known && (!n.known.until || n.known.until > Date.now())).map((n) => n.id)),
       });
       this.health = {

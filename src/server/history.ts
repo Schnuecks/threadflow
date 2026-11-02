@@ -227,6 +227,22 @@ export class History {
     this.db.prepare("DELETE FROM markers WHERE at < ?").run(cut);
   }
 
+  // ---------- Notes marked as done ----------
+
+  dismissed(): Set<string> {
+    const row = this.db.prepare("SELECT value FROM state WHERE key = 'dismissed'").get() as { value: string } | undefined;
+    return new Set(row ? (JSON.parse(row.value) as string[]) : []);
+  }
+
+  setDismissed(key: string, done: boolean) {
+    const all = this.dismissed();
+    if (done) all.add(key);
+    else all.delete(key);
+    this.db
+      .prepare("INSERT INTO state (key, value) VALUES ('dismissed', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value")
+      .run(JSON.stringify([...all]));
+  }
+
   // ---------- Device identity ----------
 
   /** Extended address per Matter node, as seen in the diagnostics; survives restarts */

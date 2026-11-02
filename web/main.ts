@@ -1451,6 +1451,7 @@ function findingCard(f: Finding, i: number) {
     <div class="actions" style="margin:0">
       ${f.action?.type === "interview" ? `<button class="btn small primary" data-revive="${f.action.matterNodeId}">${icons.refresh}${t.reconnect}</button>` : ""}
       ${f.nodes.length ? `<button class="btn small" data-show="${i}">${icons.radar}${t.showInMesh}</button>` : ""}
+      ${f.key ? `<button class="btn small" data-dismiss="${i}">${f.dismissed ? t.noteRestore : t.noteDone}</button>` : ""}
       ${f.code === "single_point" || f.code === "single_border_router" ? `<button class="btn small" data-simulate="${esc(f.nodes[0] ?? "")}">${icons.alert}${t.whatIfSimulate}</button>` : ""}
     </div>
   </article>`;
@@ -1483,7 +1484,7 @@ function renderHealth(panel: HTMLElement) {
       </div>
       <h3>${t.findings_} (${active.length})</h3>
       ${active.length ? active.map(([f, i]) => findingCard(f, i)).join("") : `<div class="note ok">${t.allGood}</div>`}
-      ${known.length ? `<h3 style="margin-top:20px">${t.knownTitle} (${known.length})</h3>${known.map(([f, i]) => findingCard(f, i)).join("")}` : ""}
+      ${known.length ? `<h3 style="margin-top:20px">${t.knownOrDone} (${known.length})</h3>${known.map(([f, i]) => findingCard(f, i)).join("")}` : ""}
       ${changesSection()}
       <h3 style="margin-top:20px">${t.eventsTitle}</h3>
       ${
@@ -1519,6 +1520,13 @@ function renderHealth(panel: HTMLElement) {
     ack("POST")();
   });
   panel.querySelector("#unack")?.addEventListener("click", ack("DELETE"));
+  panel.querySelectorAll<HTMLButtonElement>("button[data-dismiss]").forEach((b) =>
+    b.addEventListener("click", () => {
+      const f = h!.findings[Number(b.dataset.dismiss)];
+      b.disabled = true;
+      void fetch("api/dismiss", { method: f.dismissed ? "DELETE" : "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ key: f.key }) });
+    }),
+  );
   panel.querySelectorAll<HTMLButtonElement>("button[data-simulate]").forEach((b) => b.addEventListener("click", () => toggleOutage(b.dataset.simulate!)));
   panel.querySelectorAll<HTMLButtonElement>("button[data-revive]").forEach((b) =>
     b.addEventListener("click", () => {

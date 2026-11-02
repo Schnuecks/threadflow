@@ -77,9 +77,9 @@ const de: Record<string, Advice> = {
     ok: "OMR-Präfix stabil",
   },
   wifi_overlap: {
-    title: (p) => `Thread-Kanal ${p.channel} verträgt sich nicht mit WLAN-Kanal ${p.wifi}`,
-    why: () =>
-      "Thread und WLAN funken beide bei 2,4 GHz. Ein WLAN auf einem dieser Kanäle überlappt Thread oder liegt direkt daneben; seine Ausläufer reichen hinein. Dann gehen Thread-Pakete verloren, vor allem bei viel WLAN-Verkehr und in der Nähe des Access Points.",
+    title: (p) => `WLAN auf Kanal ${p.wifi} würde Thread-Kanal ${p.channel} stören`,
+    why: (p) =>
+      `Ein allgemeiner Hinweis, ThreadFlow sieht dein WLAN nicht. Thread und WLAN funken beide bei 2,4 GHz. Ein WLAN auf Kanal ${p.wifi} überlappt Thread oder liegt direkt daneben; dann gehen Thread-Pakete verloren. Funkt dein WLAN schon auf Kanal ${p.free}, ist für dich nichts zu tun. Nachbar-WLANs kannst du ohnehin nicht ändern.`,
     steps: (p) => [
       `Prüfe im Router (z. B. UniFi, Fritzbox), ob ein 2,4-GHz-WLAN auf Kanal ${p.wifi} funkt – auch auf „automatisch“ gestellte Access Points können dort landen.`,
       `Die eigenen 2,4-GHz-WLANs fest auf Kanal ${p.free} legen, nicht auf automatisch.`,
@@ -375,9 +375,9 @@ const en: Record<string, Advice> = {
     ok: "OMR prefix stable",
   },
   wifi_overlap: {
-    title: (p) => `Thread channel ${p.channel} clashes with Wi-Fi channel ${p.wifi}`,
-    why: () =>
-      "Thread and Wi-Fi both use 2.4 GHz. A Wi-Fi network on one of these channels overlaps Thread or sits right next to it, and its side lobes reach in. Thread then loses packets, especially with heavy Wi-Fi traffic and near the access point.",
+    title: (p) => `Wi-Fi on channel ${p.wifi} would disturb Thread channel ${p.channel}`,
+    why: (p) =>
+      `A general note: ThreadFlow cannot see your Wi-Fi. Thread and Wi-Fi both use 2.4 GHz. A Wi-Fi network on channel ${p.wifi} overlaps Thread or sits right next to it, and Thread then loses packets. If your Wi-Fi is already on channel ${p.free}, there is nothing to do. You cannot change your neighbours' networks anyway.`,
     steps: (p) => [
       `Check your router whether a 2.4 GHz Wi-Fi uses channel ${p.wifi} – access points set to “auto” can end up there too.`,
       `Set your own 2.4 GHz Wi-Fi to channel ${p.free}, fixed rather than automatic.`,
