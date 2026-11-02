@@ -230,3 +230,15 @@ test("radio queries are shifted by up to a tenth of the interval, at most five m
   assert.equal(diagJitter(300_000, 1), 30_000);
   assert.equal(diagJitter(300_000, 0.5), 0);
 });
+
+test("a Matter device missing from the diagnostics keeps the id it had there", () => {
+  const known = "AAAAAAAAAAAAAA07";
+  const g = buildGraph({ diagnostics, borderRouters: [], nodes, addresses, knownIds: new Map([[7, known]]) });
+  const sensor = g.nodes.find((n) => n.matterNodeId === 7)!;
+  assert.equal(sensor.id, known);
+  assert.equal(sensor.extAddress, known);
+  // still treated as missing from the diagnostics: its one neighbour is its parent
+  assert.ok(g.links.some((l) => l.type === "child" && l.target === known));
+  // unknown devices stay as they were
+  assert.equal(g.nodes.find((n) => n.matterNodeId === 8)!.id, "matter:8");
+});

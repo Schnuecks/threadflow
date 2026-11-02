@@ -201,6 +201,7 @@ const en = {
   fwBetaAvailable: "as beta",
   fwNoBeta: "no newer beta",
   fwNotListed: "not listed by the vendor",
+  fwOwnChannel: "vendor publishes no firmware over Matter, updates only through its own app, if at all",
   fwChecking: "being checked…",
   releaseNotes: "release notes",
   fwSource:
@@ -468,6 +469,7 @@ const de: typeof en = {
   fwBetaAvailable: "als Beta",
   fwNoBeta: "keine neuere Beta",
   fwNotListed: "vom Hersteller nicht gelistet",
+  fwOwnChannel: "Hersteller veröffentlicht keine Firmware über Matter, Updates höchstens über die eigene App",
   fwChecking: "wird geprüft…",
   releaseNotes: "Release Notes",
   fwSource:

@@ -37,6 +37,7 @@ interface DeviceState {
   role: string;
   rebootCount?: number;
   parent?: string;
+  matterNodeId?: number;
 }
 
 const DAY = 24 * 3600_000;
@@ -46,6 +47,7 @@ export class History {
   readonly db: DatabaseSync;
   private last = new Map<string, DeviceState>();
   private lastNetwork: { omr: string; partitions: string; channel?: number } | undefined;
+  private ids: Map<number, string> | undefined;
   readonly persistent: boolean;
 
   private retentionDays: number;
@@ -112,8 +114,17 @@ export class History {
         role: n.role,
         rebootCount: n.device?.rebootCount,
         parent: parentOf.get(n.id),
+        matterNodeId: n.matterNodeId,
       };
-      const prev = this.last.get(n.id);
+      let prev = this.last.get(n.id);
+      // the same Matter device under another id is not a new device: keep what is known about it
+      if (!prev && n.matterNodeId != null)
+        for (const [id, s] of this.last)
+          if (s.matterNodeId === n.matterNodeId) {
+            prev = s;
+            this.last.delete(id);
+            break;
+          }
       const ev = (type: EventType, detail?: string) => events.push({ at: now, id: n.id, name: n.name, type, detail });
       if (!prev) {
         if (!firstRun && !partial) ev("joined");
@@ -214,6 +225,31 @@ export class History {
     this.db.prepare("DELETE FROM events WHERE at < ?").run(cut);
     this.db.prepare("DELETE FROM link_samples WHERE at < ?").run(cut);
     this.db.prepare("DELETE FROM markers WHERE at < ?").run(cut);
+  }
+
+  // ---------- Device identity ----------
+
+  /** Extended address per Matter node, as seen in the diagnostics; survives restarts */
+  matterIds(): Map<number, string> {
+    if (!this.ids) {
+      const row = this.db.prepare("SELECT value FROM state WHERE key = 'matter_ids'").get() as { value: string } | undefined;
+      this.ids = new Map(row ? (JSON.parse(row.value) as [number, string][]) : []);
+    }
+    return this.ids;
+  }
+
+  rememberMatterIds(graph: Graph) {
+    const ids = this.matterIds();
+    let changed = false;
+    for (const n of graph.nodes)
+      if (n.matterNodeId != null && n.extAddress && ids.get(n.matterNodeId) !== n.extAddress) {
+        ids.set(n.matterNodeId, n.extAddress);
+        changed = true;
+      }
+    if (changed)
+      this.db
+        .prepare("INSERT INTO state (key, value) VALUES ('matter_ids', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value")
+        .run(JSON.stringify([...ids]));
   }
 
   // ---------- Acknowledgement ----------

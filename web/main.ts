@@ -1277,7 +1277,7 @@ function firmwareSection(d: NonNullable<GraphNode["device"]>) {
       isListed === undefined
         ? `<span class="muted">${t.fwChecking}</span>`
         : !isListed
-          ? `<span class="muted">${t.fwNotListed}</span>`
+          ? `<span class="muted">${!beta && listed.registered ? t.fwOwnChannel : t.fwNotListed}</span>`
           : u
             ? `<span class="fw-new${beta ? " beta" : ""}">${esc(u.version)} ${beta ? t.fwBetaAvailable : t.fwAvailable}</span>${notesLink(u)}`
             : beta

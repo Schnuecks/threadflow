@@ -206,7 +206,9 @@ export class Collector {
             ? [{ extAddress: this.otbr.extAddress, rloc16: parseInt(this.otbr.rloc16, 16) }]
             : [],
         recentRouters: [...this.recentRouters.values()],
+        knownIds: this.opts.history.matterIds(),
       });
+      this.opts.history.rememberMatterIds(this.graph);
       this.rememberRouters();
       this.addTraffic();
       const known = this.opts.history.known();

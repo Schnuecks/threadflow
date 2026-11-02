@@ -354,3 +354,23 @@ test("a border router radio on beta firmware is noted", () => {
   assert.deepEqual(f?.params, { name: "BR", stick: "ZBT-2", installed: "3.1.1.0", channel: "beta", stable: "2.7.2.0" });
   assert.ok(diagnose(input()).passed.includes("radio_firmware"));
 });
+
+test("a device changing its id is the same device: no joined or left, restarts still counted", () => {
+  const h = new History(undefined);
+  const mesh = (id: string, rebootCount: number): Graph => ({
+    networks: [{ name: "Home", extPanId: "AA", collectedAt: 1 }],
+    nodes: [node("R"), node(id, { kind: "matter", matterNodeId: 5, name: "Lamp", device: { rebootCount } })],
+    links: [],
+    builtAt: 0,
+  });
+  h.record(mesh("matter:5", 3), undefined, 1_000);
+  assert.deepEqual(h.record(mesh("AAAA", 3), undefined, 2_000), []);
+  const back = h.record(mesh("matter:5", 4), undefined, 3_000);
+  assert.deepEqual(back.map((e) => [e.type, e.detail]), [["restart", "1"]]);
+});
+
+test("extended addresses of Matter devices are remembered", () => {
+  const h = new History(undefined);
+  h.rememberMatterIds({ networks: [], nodes: [node("AAAA", { matterNodeId: 5, extAddress: "AAAA" }), node("matter:6", { matterNodeId: 6 })], links: [], builtAt: 0 });
+  assert.deepEqual([...h.matterIds()], [[5, "AAAA"]]);
+});
