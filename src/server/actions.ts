@@ -2,6 +2,7 @@
 // server, and recorded with its outcome. Nothing here restarts the Matter server or removes a node.
 
 import type { ActionRecord, CommissioningWindow, FabricInfo, ParsedCode } from "../shared/graph.ts";
+import { withRetry } from "./commissioning.ts";
 import { otbrActiveDataset } from "./otbr.ts";
 import type { Collector } from "./collector.ts";
 import { identifyEndpoint, isThreadNode, matterName, type MatterNode } from "./topology.ts";
@@ -262,6 +263,8 @@ export class Actions {
     this.log.unshift(record);
     this.log.length = Math.min(this.log.length, 200);
     this.collector.emit("action", record);
+    const started = Date.now();
+    const mesh = this.collector.meshSnapshot();
     try {
       // New Thread devices learn the network from the Matter server; take it from the border router
       if (!info.thread_credentials_set) {
@@ -294,6 +297,16 @@ export class Actions {
       record.reason = commissionReason(record.error, (e as { reason?: string }).reason);
     }
     record.pending = false;
+    this.collector.history.addCommissionAttempt({
+      at: record.at,
+      ok: Boolean(record.ok),
+      name: name || undefined,
+      matterNodeId: record.ok ? record.matterNodeId : undefined,
+      reason: record.reason,
+      error: record.error,
+      ms: Date.now() - started,
+      mesh,
+    });
     this.print(`Commissioning ${record.ok ? `ok: node ${record.matterNodeId}` : `failed: ${record.reason}: ${record.error}`}`);
     this.collector.emit("action", record);
     return { record };
@@ -318,7 +331,12 @@ export class Actions {
     this.collector.emit("action", record);
     let data: CommissioningWindow | undefined;
     try {
-      const result = await this.collector.command(step.command, step.args, step.timeout);
+      const send = () => this.collector.command(step.command, step.args, step.timeout);
+      // Removing a controller often meets a closed session; the answer can also get lost after it worked
+      const result =
+        req.action === "remove_fabric"
+          ? await withRetry(send, async () => !(await this.fabrics(req.nodeId)).some((f) => f.index === req.fabricIndex))
+          : await send();
       checkResult(req.action, result);
       record.ok = true;
       // The setup codes go only to whoever opened the window, never into the shared log

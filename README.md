@@ -127,6 +127,12 @@ ThreadFlow can show how noisy every Thread channel is, measured by your OpenThre
 
 Each scan takes the border router off its channel for about half a second. After a day ThreadFlow knows which channels are quiet and tells you when another allowed channel is clearly quieter than yours.
 
+## When adding a device fails
+
+ThreadFlow checks a few things before it starts, explains a failure and what to do next, offers a retry and, after two failed attempts, points to pairing through your controller's phone app. Recent attempts are kept without their setup codes.
+
+To see why a device that joined the mesh cannot be reached, run `tools/commission-trace.sh` on the Matter server's host while adding it. It writes a timeline of the server's commissioning steps and of pings to the device's address.
+
 ## Border router firmware (optional)
 
 For your own OpenThread border router, ThreadFlow can show the border router software and the firmware of its radio, and for Nabu Casa radios (ZBT-2, ZBT-1/SkyConnect) compare it with their stable and beta releases. Like the spectrum, the versions come from a small host script, `tools/otbr-info.sh`, which writes `otbr-info.json` into ThreadFlow's data directory. A few times a day is plenty:

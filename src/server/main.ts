@@ -277,6 +277,8 @@ const server = http.createServer((req, res) => {
   }
   if (url.pathname === "/api/actions" && req.method === "POST") return void postAction(req, res);
   if (url.pathname === "/api/parse-code" && req.method === "POST") return void postParseCode(req, res);
+  if (url.pathname === "/api/commission/check") return json(res, 200, collector.commissionChecks());
+  if (url.pathname === "/api/commission/attempts") return json(res, 200, history.commissionAttempts());
   if (url.pathname === "/api/refresh" && req.method === "POST") return void postRefresh(req, res);
   if (url.pathname === "/api/dismiss" && (req.method === "POST" || req.method === "DELETE")) return void postDismiss(req, res);
   const known = /^\/api\/known\/([^/]+)$/.exec(url.pathname);

@@ -179,6 +179,24 @@ export interface ParsedCode {
   count: number;
 }
 
+/** Something to know before adding a device */
+export interface CommissionCheck {
+  code: "no_bluetooth" | "no_credentials" | "no_border_router" | "mesh_unsettled" | "bluetooth_range";
+  level: "warn" | "note";
+}
+
+/** One try to add a device, without its setup code */
+export interface CommissionAttempt {
+  at: number;
+  ok: boolean;
+  name?: string;
+  matterNodeId?: number;
+  reason?: string;
+  error?: string;
+  ms: number;
+  mesh: { routers: number; borderRouters: number; leader?: string; unsettled: boolean };
+}
+
 /** A management action and its outcome, newest first in /api/actions */
 export interface ActionRecord {
   id: number;

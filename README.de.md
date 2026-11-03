@@ -127,6 +127,12 @@ ThreadFlow kann zeigen, wie verrauscht jeder Thread-Kanal ist, gemessen mit dem 
 
 Jeder Scan nimmt den Border Router etwa eine halbe Sekunde von seinem Kanal. Nach einem Tag weiß ThreadFlow, welche Kanäle ruhig sind, und meldet, wenn ein anderer erlaubter Kanal deutlich ruhiger ist als deiner.
 
+## Wenn das Koppeln scheitert
+
+ThreadFlow prüft vorher ein paar Dinge, erklärt einen Fehlschlag und was als Nächstes zu tun ist, bietet einen neuen Versuch an und weist nach zwei Fehlversuchen auf das Koppeln über die Handy-App deines Controllers hin. Die letzten Versuche werden ohne Kopplungscodes aufgehoben.
+
+Um zu sehen, warum ein Gerät im Thread-Netz ist, aber nicht erreicht wird, starte beim Koppeln `tools/commission-trace.sh` auf dem Host des Matter-Servers. Es schreibt die Kopplungsschritte des Servers und Pings an die Adresse des Geräts als Zeitverlauf mit.
+
 ## Border-Router-Firmware (optional)
 
 Für deinen eigenen OpenThread Border Router kann ThreadFlow die Border-Router-Software und die Firmware des Funkchips zeigen und sie bei Funksticks von Nabu Casa (ZBT-2, ZBT-1/SkyConnect) mit deren stabilen und Beta-Releases vergleichen. Wie beim Spektrum liefert ein kleines Skript auf dem Host die Versionen: `tools/otbr-info.sh` schreibt `otbr-info.json` in den Datenordner von ThreadFlow. Ein paarmal am Tag reicht:

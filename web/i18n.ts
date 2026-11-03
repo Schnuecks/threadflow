@@ -278,11 +278,25 @@ const en = {
     timeout: "The device did not answer in time. Bring it closer and try again.",
     "bluetooth-needed": "This device can only be reached over Bluetooth, which the Matter server has not enabled.",
     "joined-unreachable":
-      "The device joined the Thread network, but could not be reached over it in time. It now holds half a setup: factory reset it, then try again. The second attempt usually works.",
-    "bluetooth-connect": "The device was found, but the Bluetooth connection failed. Switch it off and on again, keep it close to the Matter server and try again.",
+      "The device joined the Thread network, but could not be reached over it in time. It now holds half a setup: factory reset it, then try again. A later attempt often works.",
+    "bluetooth-connect":
+      "The device was found, but the Bluetooth connection failed. Bring it close to the Matter server's Bluetooth adapter, switch it off and on, and try again. If that fails too, factory reset it.",
     "attempts-failed": "The device was found, but every attempt failed. It probably holds an earlier, unfinished setup: factory reset it, then try again.",
   } as Record<string, string>,
   retry: "Try again",
+  commissionChecks: {
+    no_credentials: "The Matter server has no Thread network data and ThreadFlow cannot fetch it from a border router. New Thread devices cannot join until it has.",
+    no_border_router: "No border router is reachable right now. Thread devices would not be reachable after joining.",
+    mesh_unsettled: "The mesh is busy right now (a leader problem, a split or a restart). If you can, wait a few minutes: adding a device is more likely to fail now.",
+    bluetooth_range: "Bluetooth runs through the Matter server's adapter, not your phone: the device has to be within range of the server.",
+  } as Record<string, string>,
+  manualCodeHint: "A number code only roughly identifies the device: keep only this one in pairing mode.",
+  resetOrShare: "If the device already works in another app, share it from there instead of resetting it. For a factory reset, see the vendor's manual.",
+  otherWayTitle: (n: number) => `${n} failed attempts. Another way:`,
+  otherWayText:
+    "Add the device with your controller's app on the phone (for example the Home Assistant app). The phone handles the network step itself. On an iPhone an extra controller “Apple (iOS)” stays on the device; you can remove it in the device panel under Controllers.",
+  attemptsTitle: "Recent attempts",
+  attemptUnsettled: "mesh busy",
 };
 
 const de: typeof en = {
@@ -563,11 +577,25 @@ const de: typeof en = {
     timeout: "Das Gerät hat nicht rechtzeitig geantwortet. Bring es näher heran und versuch es noch einmal.",
     "bluetooth-needed": "Dieses Gerät ist nur über Bluetooth erreichbar, und das ist am Matter-Server nicht eingeschaltet.",
     "joined-unreachable":
-      "Das Gerät ist ins Thread-Netz gegangen, war darüber aber nicht rechtzeitig erreichbar. Es ist jetzt halb eingerichtet: auf Werkseinstellungen zurücksetzen und erneut versuchen. Der zweite Versuch klappt meistens.",
-    "bluetooth-connect": "Das Gerät wurde gefunden, aber die Bluetooth-Verbindung kam nicht zustande. Kurz stromlos machen, nah am Matter-Server lassen und erneut versuchen.",
+      "Das Gerät ist ins Thread-Netz gegangen, war darüber aber nicht rechtzeitig erreichbar. Es ist jetzt halb eingerichtet: auf Werkseinstellungen zurücksetzen und erneut versuchen. Ein späterer Versuch klappt oft.",
+    "bluetooth-connect":
+      "Das Gerät wurde gefunden, aber die Bluetooth-Verbindung kam nicht zustande. Nah an den Bluetooth-Adapter des Matter-Servers bringen, kurz stromlos machen und erneut versuchen. Scheitert auch das, auf Werkseinstellungen zurücksetzen.",
     "attempts-failed": "Das Gerät wurde gefunden, aber alle Versuche sind gescheitert. Vermutlich hängt noch eine abgebrochene Einrichtung drin: auf Werkseinstellungen zurücksetzen und erneut versuchen.",
   } as Record<string, string>,
   retry: "Erneut versuchen",
+  commissionChecks: {
+    no_credentials: "Dem Matter-Server fehlen die Thread-Netzdaten, und ThreadFlow kann sie von keinem Border Router holen. Neue Thread-Geräte können so nicht beitreten.",
+    no_border_router: "Gerade ist kein Border Router erreichbar. Thread-Geräte wären nach dem Beitritt nicht erreichbar.",
+    mesh_unsettled: "Das Netz ist gerade unruhig (Leader-Problem, Spaltung oder Neustart). Warte wenn möglich ein paar Minuten, sonst scheitert das Koppeln eher.",
+    bluetooth_range: "Bluetooth läuft über den Adapter am Matter-Server, nicht über dein Handy: Das Gerät muss in Reichweite des Servers sein.",
+  } as Record<string, string>,
+  manualCodeHint: "Ein Zahlencode bestimmt das Gerät nur ungefähr: Halte nur dieses eine im Kopplungsmodus.",
+  resetOrShare: "Läuft das Gerät schon in einer anderen App, teile es von dort, statt es zurückzusetzen. Zum Zurücksetzen siehe das Handbuch des Herstellers.",
+  otherWayTitle: (n: number) => `${n} Fehlversuche. Ein anderer Weg:`,
+  otherWayText:
+    "Kopple das Gerät mit der App deines Controllers am Handy, zum Beispiel der Home-Assistant-App. Das Handy übernimmt den Netzschritt selbst. Am iPhone bleibt danach ein zusätzlicher Controller „Apple (iOS)“ auf dem Gerät; den kannst du im Gerätepanel unter Controller entfernen.",
+  attemptsTitle: "Letzte Versuche",
+  attemptUnsettled: "Netz unruhig",
 };
 
 export const lang = navigator.language.toLowerCase().startsWith("de") ? "de" : "en";

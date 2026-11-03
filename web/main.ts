@@ -7,7 +7,7 @@ import { adviceFor } from "./doctor-texts.ts";
 import { criticalRouters, simulateOutage, type Outage } from "../src/shared/whatif.ts";
 import { lineChart, sparkline, spectrumChart } from "./charts.ts";
 import type { SpectrumInfo } from "../src/shared/graph.ts";
-import type { ActionRecord, CommissioningWindow, Comparison, DeviceHistory, Finding, HealthReport, Marker, FabricInfo, NetworkInfo, ParsedCode, Graph, GraphLink, GraphNode, Role, SourceStatus } from "../src/shared/graph.ts";
+import type { ActionRecord, CommissionAttempt, CommissionCheck, CommissioningWindow, Comparison, DeviceHistory, Finding, HealthReport, Marker, FabricInfo, NetworkInfo, ParsedCode, Graph, GraphLink, GraphNode, Role, SourceStatus } from "../src/shared/graph.ts";
 import "@fontsource-variable/inter";
 import "@fontsource-variable/space-grotesk";
 import "@fontsource-variable/jetbrains-mono";
@@ -1763,6 +1763,30 @@ document.getElementById("network")!.addEventListener("click", () => void openNet
 const vendorNames: Record<number, string> = { 0x117c: "IKEA", 0x115f: "Aqara", 0x100b: "Philips Hue", 0x1349: "Apple", 0x1217: "Amazon", 0x6006: "Google" };
 let scanStop: (() => void) | undefined;
 
+function checkHtml(c: CommissionCheck) {
+  if (c.code === "no_bluetooth")
+    return `<div class="note warn"><details><summary>${t.bluetoothOff} ${t.sharedOk}</summary><p style="margin:8px 0 0">${t.bluetoothHelp}</p></details></div>`;
+  return `<div class="note ${c.level === "warn" ? "warn" : ""} small">${t.commissionChecks[c.code]}</div>`;
+}
+
+/** Failed tries per code while the page is open; the code itself is not kept anywhere else */
+const commissionFailures = new Map<string, number>();
+
+/** Recent attempts, for telling a bad moment from a bad device */
+async function attemptsHtml() {
+  const list: CommissionAttempt[] = await fetch("api/commission/attempts")
+    .then((r) => r.json())
+    .catch(() => []);
+  if (!list.length) return "";
+  return `<details class="small"><summary>${t.attemptsTitle}</summary><ul class="rows">${list
+    .slice(0, 8)
+    .map(
+      (a) => `<li><span class="name">${esc(new Date(a.at).toLocaleString(lang, { dateStyle: "short", timeStyle: "short" }))} · ${a.ok ? "✓" : "✗"} ${esc(a.name ?? "")}</span>
+        <span class="val small">${Math.round(a.ms / 1000)} s${a.reason ? ` · ${esc(a.reason)}` : ""}${a.mesh.unsettled ? ` · ${t.attemptUnsettled}` : ""}</span></li>`,
+    )
+    .join("")}</ul></details>`;
+}
+
 function askCommission() {
   const bluetooth = status?.matterServer.bluetooth;
   const camera = window.isSecureContext && !!navigator.mediaDevices?.getUserMedia;
@@ -1774,11 +1798,7 @@ function askCommission() {
       ${camera ? `<div class="actions" style="margin-top:-6px"><button type="button" class="btn" id="scan">${t.scan}</button></div>` : ""}
       <video class="scanner" playsinline muted hidden></video>
       <div id="code-info"></div>
-      ${
-        bluetooth
-          ? ""
-          : `<div class="note warn"><details><summary>${t.bluetoothOff} ${t.sharedOk}</summary><p style="margin:8px 0 0">${t.bluetoothHelp}</p></details></div>`
-      }
+      <div id="commission-checks"></div>
       <input name="name" maxlength="32" autocomplete="off" placeholder="${esc(t.namePlaceholder)}" />
       <div class="buttons">
         <button class="btn" value="cancel" formnovalidate>${t.cancel}</button>
@@ -1791,6 +1811,13 @@ function askCommission() {
   const info = dialog.querySelector<HTMLElement>("#code-info")!;
   let parsed: ParsedCode | undefined;
   let seq = 0;
+  void fetch("api/commission/check")
+    .then((r) => r.json())
+    .then((checks: CommissionCheck[]) => {
+      const out = dialog.querySelector("#commission-checks");
+      if (out) out.innerHTML = checks.map(checkHtml).join("");
+    })
+    .catch(() => {});
 
   const check = async () => {
     const mine = ++seq;
@@ -1808,6 +1835,7 @@ function askCommission() {
     const lines = [
       `<b>${t.recognized}</b>${parsed.vendorId ? ` · ${t.vendor} ${esc(vendorNames[parsed.vendorId] ?? `0x${parsed.vendorId.toString(16).padStart(4, "0")}`)}` : ""}`,
       parsed.count > 1 ? t.severalDevices(parsed.count) : "",
+      parsed.type === "manual" ? t.manualCodeHint : "",
       parsed.flowType === 1 ? t.flowUserIntent : "",
       parsed.flowType === 2 ? t.flowCustom : "",
       parsed.bluetoothOnly ? (bluetooth ? t.needsBluetooth : t.reasons["bluetooth-needed"]) : "",
@@ -1917,11 +1945,18 @@ async function commission(code: string, name: string) {
   dialog.oncancel = null;
   const success = body.ok === true;
   const message = success ? t.added(name || body.nodeName) : (t.reasons[body.reason] ?? body.error ?? t.failed);
+  const failures = success ? 0 : (commissionFailures.get(code) ?? 0) + 1;
+  if (success) commissionFailures.delete(code);
+  else commissionFailures.set(code, failures);
+  const attempts = success ? "" : await attemptsHtml();
   dialog.innerHTML = `
     <form method="dialog">
       <h2>${success ? t.done : t.failed}</h2>
       <div class="note ${success ? "ok" : "err"}">${esc(message)}${body.detail ? `<br><span class="muted">${esc(body.detail)}</span>` : ""}</div>
       ${!success && body.reason === "not-discovered" && !status?.matterServer.bluetooth ? `<p class="small">${t.bluetoothHelp}</p>` : ""}
+      ${success ? "" : `<p class="small muted">${t.resetOrShare}</p>`}
+      ${failures >= 2 ? `<div class="note small"><b>${t.otherWayTitle(failures)}</b><br>${t.otherWayText}</div>` : ""}
+      ${attempts}
       <div class="buttons">${success ? "" : `<button class="btn" value="retry" id="retry">${icons.refresh}${t.retry}</button>`}<button class="btn primary" value="ok">OK</button></div>
     </form>`;
   // same code and name again, e.g. after resetting the device
