@@ -1667,3 +1667,5 @@ dd {
 .whatif p.bad b { color: var(--poor); }
 .whatif p.warn b { color: var(--fair); }
 .whatif p.good { color: var(--good); }
+
+.dialog h2::first-letter { text-transform: uppercase; }

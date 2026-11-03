@@ -11,6 +11,7 @@ import type { History } from "./history.ts";
 import { buildNetwork, decodeDataset, type Dataset } from "./network.ts";
 import { MatterClient } from "./matter.ts";
 import { otbrActiveDataset, otbrNode, otbrPending, type OtbrNode, type PendingChange } from "./otbr.ts";
+import { commissionChecks, meshSnapshot } from "./commissioning.ts";
 import { updatesFor, type Firmware } from "./firmware.ts";
 import type { RadioFirmware } from "./radio.ts";
 import { buildGraph, isThreadNode, trafficRate, type BorderRouter, type DiagNetwork, type MatterNode, type TopologyInput, type TrafficSample } from "./topology.ts";
@@ -167,6 +168,26 @@ export class Collector {
   private setStatus(patch: Partial<SourceStatus>) {
     this.status = { ...this.status, ...patch };
     this.emit("status", this.status);
+  }
+
+  /** What to know before adding a device */
+  commissionChecks() {
+    const info = this.serverInfo;
+    return commissionChecks({
+      bluetooth: Boolean(info?.bluetooth_enabled || info?.ble_proxy_enabled),
+      threadCredentials: Boolean(info?.thread_credentials_set),
+      otbrApi: Boolean(this.borderRouterUrl),
+      graph: this.graph,
+      health: this.health,
+    });
+  }
+
+  meshSnapshot() {
+    return meshSnapshot(this.graph, this.health);
+  }
+
+  get history() {
+    return this.opts.history;
   }
 
   /** Mark an info finding as done, or bring it back */

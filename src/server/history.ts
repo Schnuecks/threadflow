@@ -6,7 +6,7 @@
 import { DatabaseSync } from "node:sqlite";
 import fs from "node:fs";
 import path from "node:path";
-import type { Comparison, DeviceHistory, Graph, Marker, NetworkInfo, SeriesPoint, KnownProblem } from "../shared/graph.ts";
+import type { CommissionAttempt, Comparison, DeviceHistory, Graph, Marker, NetworkInfo, SeriesPoint, KnownProblem } from "../shared/graph.ts";
 
 export type { Comparison, DeviceHistory, Marker, SeriesPoint };
 
@@ -79,6 +79,7 @@ export class History {
       CREATE INDEX IF NOT EXISTS link_samples_at ON link_samples (at);
       CREATE INDEX IF NOT EXISTS link_samples_a ON link_samples (a, at);
       CREATE INDEX IF NOT EXISTS link_samples_b ON link_samples (b, at);
+      CREATE TABLE IF NOT EXISTS commission_attempts (at INTEGER NOT NULL, data TEXT NOT NULL);
       CREATE TABLE IF NOT EXISTS known (id TEXT PRIMARY KEY, matter_node INTEGER, reason TEXT NOT NULL, at INTEGER NOT NULL, until INTEGER);
       CREATE TABLE IF NOT EXISTS markers (id INTEGER PRIMARY KEY AUTOINCREMENT, at INTEGER NOT NULL, label TEXT NOT NULL, auto INTEGER NOT NULL DEFAULT 0);
     `);
@@ -225,6 +226,17 @@ export class History {
     this.db.prepare("DELETE FROM events WHERE at < ?").run(cut);
     this.db.prepare("DELETE FROM link_samples WHERE at < ?").run(cut);
     this.db.prepare("DELETE FROM markers WHERE at < ?").run(cut);
+    this.db.prepare("DELETE FROM commission_attempts WHERE at < ?").run(cut);
+  }
+
+  // ---------- Commissioning attempts ----------
+
+  addCommissionAttempt(a: CommissionAttempt) {
+    this.db.prepare("INSERT INTO commission_attempts (at, data) VALUES (?, ?)").run(a.at, JSON.stringify(a));
+  }
+
+  commissionAttempts(limit = 20): CommissionAttempt[] {
+    return (this.db.prepare("SELECT data FROM commission_attempts ORDER BY at DESC LIMIT ?").all(limit) as { data: string }[]).map((r) => JSON.parse(r.data));
   }
 
   // ---------- Notes marked as done ----------
