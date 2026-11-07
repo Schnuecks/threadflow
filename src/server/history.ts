@@ -456,7 +456,8 @@ export class History {
 
   /** Per snapshot: mean frame error rate and RSSI over the device's links, its traffic; and each link on its own */
   deviceHistory(id: string, since: number): DeviceHistory {
-    // a replaced device's history continues in its successor
+    // A replaced device's history continues in its successor, but only what belongs to the place:
+    // signal and traffic. Errors and availability belong to the old hardware and start afresh.
     const chain = [id, ...this.predecessors(id).map((r) => r.id)];
     const ids = new Set(chain);
     const marks = chain.map(() => "?").join(",");
@@ -466,15 +467,21 @@ export class History {
     const byAt = new Map<number, { fer: number[]; rssi: number[] }>();
     const perLink: Record<string, SeriesPoint[]> = {};
     for (const r of links) {
+      const own = r.a === id || r.b === id;
       const other = ids.has(r.a) ? r.b : r.a;
-      (perLink[other] ??= []).push({ at: r.at, fer: r.fer ?? undefined, rssi: r.rssi ?? undefined });
+      const fer = own ? (r.fer ?? undefined) : undefined;
+      (perLink[other] ??= []).push({ at: r.at, fer, rssi: r.rssi ?? undefined });
       const slot = byAt.get(r.at) ?? { fer: [], rssi: [] };
-      if (r.fer != null) slot.fer.push(r.fer);
+      if (fer != null) slot.fer.push(fer);
       if (r.rssi != null) slot.rssi.push(r.rssi);
       byAt.set(r.at, slot);
     }
-    const samples = this.db.prepare(`SELECT at, data FROM samples WHERE id IN (${marks}) AND at >= ? ORDER BY at`).all(...chain, since) as { at: number; data: string }[];
-    const traffic = new Map(samples.map((r) => [r.at, JSON.parse(r.data) as { a: number; t?: number }]));
+    const samples = this.db.prepare(`SELECT at, id, data FROM samples WHERE id IN (${marks}) AND at >= ? ORDER BY at`).all(...chain, since) as {
+      at: number;
+      id: string;
+      data: string;
+    }[];
+    const traffic = new Map(samples.map((r) => [r.at, { ...(JSON.parse(r.data) as { a: number; t?: number }), own: r.id === id }]));
     const ats = [...new Set([...byAt.keys(), ...traffic.keys()])].sort((a, b) => a - b);
     const mean = (xs: number[]) => (xs.length ? xs.reduce((a, b) => a + b, 0) / xs.length : undefined);
     return {
@@ -483,7 +490,7 @@ export class History {
         fer: mean(byAt.get(at)?.fer ?? []),
         rssi: mean(byAt.get(at)?.rssi ?? []),
         traffic: traffic.get(at)?.t,
-        available: traffic.get(at) ? traffic.get(at)!.a === 1 : undefined,
+        available: traffic.get(at)?.own ? traffic.get(at)!.a === 1 : undefined,
       })),
       links: perLink,
       replaced: this.predecessors(id)

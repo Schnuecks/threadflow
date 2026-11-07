@@ -65,8 +65,15 @@ test("history: a swap settles the old mark, the history continues, undo restores
   h.addReplacement({ oldId: "OLD", oldName: "Essen 2", oldNode: 82, newId: "NEW", newNode: 104, how: "ha" }, "Essen 2", 2000);
   assert.deepEqual(h.known(2000), []);
   assert.deepEqual(h.predecessors("NEW"), [{ id: "OLD", name: "Essen 2", at: 2000, how: "ha" }]);
+  h.db.prepare("INSERT INTO link_samples (at, a, b, fer, rssi, lq) VALUES (?, ?, ?, ?, ?, ?)").run(1000, "OLD", "R", 0.4, -70, 2);
+  h.db.prepare("INSERT INTO link_samples (at, a, b, fer, rssi, lq) VALUES (?, ?, ?, ?, ?, ?)").run(3000, "R", "NEW", 0.05, -60, 3);
   const hist = h.deviceHistory("NEW", 0);
+  // signal and traffic go on at the same place; errors and availability start with the new device
   assert.deepEqual(hist.series.map((p) => p.traffic), [3, 5]);
+  assert.deepEqual(hist.series.map((p) => p.rssi), [-70, -60]);
+  assert.deepEqual(hist.series.map((p) => p.fer), [undefined, 0.05]);
+  assert.deepEqual(hist.series.map((p) => p.available), [undefined, true]);
+  assert.deepEqual(hist.links.R.map((p) => p.fer), [undefined, 0.05]);
   assert.deepEqual(hist.replaced, [{ at: 2000, name: "Essen 2" }]);
   assert.equal(h.events(0).find((e) => e.type === "replaced")?.detail, "Essen 2");
 

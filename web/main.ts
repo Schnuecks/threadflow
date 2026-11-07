@@ -1493,6 +1493,8 @@ function renderHealth(panel: HTMLElement) {
     panel.innerHTML = head + `<div class="spinner"></div>`;
   } else {
     const ev = h.events.slice(0, 40);
+    // events of a device that was swapped out are about the old hardware, not the device there now
+    const replacedIds = new Set([...nodesById.values()].flatMap((n) => (n.replaces ?? []).map((r) => r.id)));
     // keep the index into h.findings: the buttons refer to it
     const indexed = h.findings.map((f, i) => [f, i] as const);
     const active = indexed.filter(([f]) => !f.known);
@@ -1518,7 +1520,7 @@ function renderHealth(panel: HTMLElement) {
           ? `<ul class="timeline">${ev
               .map(
                 (e) =>
-                  `<li data-id="${esc(e.id)}"><time>${fmtTime(e.at)}</time><span>${e.id === "network" ? "" : `<b>${esc(nodesById.get(e.id)?.name ?? e.name)}</b> `}${esc(e.type === "replaced" && e.detail ? t.replacedEvent(e.detail) : (t.eventTypes[e.type] ?? e.type))}${
+                  `<li data-id="${esc(e.id)}"><time>${fmtTime(e.at)}</time><span>${e.id === "network" ? "" : `<b>${esc(nodesById.get(e.id)?.name ?? (replacedIds.has(e.id) ? t.oldDevice(e.name) : e.name))}</b> `}${esc(e.type === "replaced" && e.detail ? t.replacedEvent(e.detail) : (t.eventTypes[e.type] ?? e.type))}${
                     e.id === "network" && e.detail ? ` <span class="mono small">${esc(e.detail.replace(">", " → "))}</span>` : ""
                   }</span></li>`,
               )
