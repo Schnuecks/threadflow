@@ -123,3 +123,14 @@ test("swap by name: of several gone devices with one name, the one that worked l
   // other Thread devices change their address now and then: not a swap
   assert.deepEqual(findReplacements(base([{ id: "N", name: "Wohnzimmer", available: true }], [{ id: "O", name: "Wohnzimmer", lastAvailable: 1 }], { N: 2 })), []);
 });
+
+test("history: restarts seen, an event standing for several", () => {
+  const h = new History(undefined);
+  const ins = h.db.prepare("INSERT INTO events (at, id, name, type, detail) VALUES (?, ?, ?, ?, ?)");
+  ins.run(1, "A", "A", "restart", "2");
+  ins.run(2, "A", "A", "restart", null);
+  ins.run(3, "B", "B", "restart", "5");
+  assert.equal(h.restartsOf("A"), 3);
+  assert.equal(h.restartsOf("C"), 0);
+  h.close();
+});

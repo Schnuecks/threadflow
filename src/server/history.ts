@@ -335,6 +335,14 @@ export class History {
     return row?.at ?? undefined;
   }
 
+  /** Restarts recorded for a device (an event can stand for several) */
+  restartsOf(id: string): number {
+    const row = this.db.prepare("SELECT SUM(CAST(COALESCE(detail, '1') AS INTEGER)) AS n FROM events WHERE id = ? AND type = 'restart'").get(id) as
+      | { n: number | null }
+      | undefined;
+    return Number(row?.n ?? 0);
+  }
+
   /** When a device was last seen working (snapshots only) */
   lastAvailable(id: string): number | undefined {
     const row = this.db.prepare(`SELECT MAX(at) AS at FROM samples WHERE id = ? AND data LIKE '{"a":1%'`).get(id) as { at: number | null } | undefined;

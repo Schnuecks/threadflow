@@ -261,6 +261,9 @@ export class Collector {
         if (k) n.known = k.until ? { reason: k.reason, until: k.until } : { reason: k.reason };
         const before = this.opts.history.predecessors(n.id);
         if (before.length) n.replaces = before;
+        // the device's own counter runs since the factory; what happened here is told apart
+        const since = n.device?.rebootCount != null ? this.opts.history.firstSeen(n.id) : undefined;
+        if (n.device && since != null) n.device.restartsSeen = { count: this.opts.history.restartsOf(n.id), since };
       }
       // the channel is not part of the diagnostics; the border router's dataset knows it
       for (const net of this.graph.networks)
