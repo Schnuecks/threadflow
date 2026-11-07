@@ -46,6 +46,8 @@ export interface GraphNode {
     softwareVersion?: string;
     hardwareVersion?: string;
     rebootCount?: number;
+    /** Restarts ThreadFlow saw itself, and since when it knows the device */
+    restartsSeen?: { count: number; since: number };
     /** General Diagnostics BootReason (0 unspecified … 6 software reset) */
     bootReason?: number;
     channel?: number;
