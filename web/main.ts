@@ -861,14 +861,8 @@ function deviceSection(n: N): string {
 
       ${row(t.hardware, d.hardwareVersion)}
       ${row(t.channel, d.channel)}
-      ${row(
-        t.rebootCount,
-        d.rebootCount == null
-          ? undefined
-          : d.restartsSeen
-            ? `${d.rebootCount} · ${t.restartsSeen(d.restartsSeen.count, new Date(d.restartsSeen.since).toLocaleDateString(lang, { dateStyle: "medium" }))}`
-            : d.rebootCount,
-      )}
+      ${row(t.rebootCount, d.rebootCount)}
+      ${d.restartsSeen ? row(t.restartsSeen(new Date(d.restartsSeen.since).toLocaleDateString(lang, { day: "2-digit", month: "2-digit" })), d.restartsSeen.count) : ""}
       ${row(t.bootReason, d.bootReason ? (t.bootReasons[d.bootReason] ?? d.bootReason) : undefined)}
       ${row(t.networkFaults, d.networkFaults?.map((f) => t.faults[f] ?? f).join(", "))}
     </dl>
