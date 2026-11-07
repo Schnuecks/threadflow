@@ -34,6 +34,7 @@
 ### Understand what is wrong
 
 - **A diagnosis that explains:** restarting devices, a leader that goes quiet or loses frames, interference (good signal, many lost packets), devices that lose frames with every neighbour, bottleneck routers, a single border router, a split mesh, changing OMR prefixes, Wi-Fi channel overlap, weak parents, hung Matter sessions, duplicate names, outdated firmware, full controller slots and more. Every finding says what it means and what to do, and the affected devices pulse in the mesh.
+- **Device swaps, recognised on their own:** when a new device takes an old one's place – its entities moved over in Home Assistant, or it simply carries the same name – the history continues in the new device and a "will be replaced" mark is settled. A wrong guess can be undone.
 - **A fair health score:** one device can only cost so much, so a single broken lamp does not look like a broken mesh. Mark a device as a **known problem** ("will be replaced") and it stops counting; **acknowledge** the findings after a busy day to start counting afresh.
 - **What if:** switch off any device in a simulation and see which routers would be cut off and which end devices would have to find a new parent; the network panel lists the routers the mesh would miss most. Nothing is sent to the devices.
 - **Before and after:** charts of frame errors, signal and data flow for every device and link. Mark a change ("moved the border router") and ThreadFlow compares the mesh before and after it; channel and prefix changes are marked by themselves.

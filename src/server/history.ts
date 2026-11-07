@@ -6,7 +6,8 @@
 import { DatabaseSync } from "node:sqlite";
 import fs from "node:fs";
 import path from "node:path";
-import type { CommissionAttempt, Comparison, DeviceHistory, Graph, Marker, NetworkInfo, SeriesPoint, KnownProblem } from "../shared/graph.ts";
+import type { CommissionAttempt, Comparison, DeviceHistory, Graph, Marker, NetworkInfo, SeriesPoint, KnownProblem, ReplacementInfo } from "../shared/graph.ts";
+import type { FoundReplacement } from "./replacements.ts";
 
 export type { Comparison, DeviceHistory, Marker, SeriesPoint };
 
@@ -20,7 +21,8 @@ export type EventType =
   | "partition"
   | "channel"
   | "joined"
-  | "left";
+  | "left"
+  | "replaced";
 
 export interface HistoryEvent {
   at: number;
@@ -81,6 +83,7 @@ export class History {
       CREATE INDEX IF NOT EXISTS link_samples_b ON link_samples (b, at);
       CREATE TABLE IF NOT EXISTS commission_attempts (at INTEGER NOT NULL, data TEXT NOT NULL);
       CREATE TABLE IF NOT EXISTS known (id TEXT PRIMARY KEY, matter_node INTEGER, reason TEXT NOT NULL, at INTEGER NOT NULL, until INTEGER);
+      CREATE TABLE IF NOT EXISTS replacements (old_id TEXT PRIMARY KEY, new_id TEXT NOT NULL, old_name TEXT NOT NULL, old_node INTEGER, new_node INTEGER, at INTEGER NOT NULL, how TEXT NOT NULL, known TEXT);
       CREATE TABLE IF NOT EXISTS markers (id INTEGER PRIMARY KEY AUTOINCREMENT, at INTEGER NOT NULL, label TEXT NOT NULL, auto INTEGER NOT NULL DEFAULT 0);
     `);
     // last known state survives restarts, so a restart of ThreadFlow does not look like an event
@@ -322,6 +325,116 @@ export class History {
     return Number(this.db.prepare("DELETE FROM known WHERE id = ?").run(id).changes) > 0;
   }
 
+  // ---------- Replacements ----------
+
+  /** When a device was first seen within the history */
+  firstSeen(id: string): number | undefined {
+    const row = this.db.prepare("SELECT MIN(at) AS at FROM (SELECT at FROM samples WHERE id = ? UNION ALL SELECT at FROM events WHERE id = ?)").get(id, id) as
+      | { at: number | null }
+      | undefined;
+    return row?.at ?? undefined;
+  }
+
+  /** When a device was last seen working (snapshots only) */
+  lastAvailable(id: string): number | undefined {
+    const row = this.db.prepare(`SELECT MAX(at) AS at FROM samples WHERE id = ? AND data LIKE '{"a":1%'`).get(id) as { at: number | null } | undefined;
+    return row?.at ?? undefined;
+  }
+
+  /** When a device was last seen at all */
+  lastSeen(id: string): number | undefined {
+    const row = this.db.prepare("SELECT MAX(at) AS at FROM (SELECT at FROM samples WHERE id = ? UNION ALL SELECT at FROM events WHERE id = ?)").get(id, id) as
+      | { at: number | null }
+      | undefined;
+    return row?.at ?? undefined;
+  }
+
+  /** Devices that left the mesh since then and did not come back, with their last name */
+  leftSince(since: number): { id: string; name: string; at: number }[] {
+    return (
+      this.db
+        .prepare("SELECT id, name, MAX(at) AS at FROM events WHERE type = 'left' AND at >= ? GROUP BY id")
+        .all(since) as { id: string; name: string; at: number }[]
+    )
+      .filter((r) => !this.last.has(r.id))
+      .map((r) => ({ id: String(r.id), name: String(r.name), at: Number(r.at) }));
+  }
+
+  replacements(): (ReplacementInfo & { newId: string })[] {
+    return (this.db.prepare("SELECT old_id, new_id, old_name, at, how FROM replacements ORDER BY at DESC").all() as Record<string, unknown>[]).map((r) => ({
+      id: String(r.old_id),
+      newId: String(r.new_id),
+      name: String(r.old_name),
+      at: Number(r.at),
+      how: r.how === "ha" ? "ha" : "name",
+    }));
+  }
+
+  /** The devices a device replaced, directly or through others, newest first */
+  predecessors(id: string): ReplacementInfo[] {
+    const all = this.replacements();
+    const out: ReplacementInfo[] = [];
+    let cur = id;
+    for (let i = 0; i < 20; i++) {
+      const r = all.find((x) => x.newId === cur);
+      if (!r || out.some((o) => o.id === r.id)) break;
+      out.push({ id: r.id, name: r.name, at: r.at, how: r.how });
+      cur = r.id;
+    }
+    return out;
+  }
+
+  /** Record a swap: an event for the new device, and the old device's known-problem mark is settled */
+  addReplacement(r: FoundReplacement, newName: string, now = Date.now()) {
+    const known = this.known(now).filter((k) => k.id === r.oldId || (r.oldNode != null && k.matterNodeId === r.oldNode));
+    for (const k of known) this.clearKnown(k.id);
+    this.db
+      .prepare("INSERT OR REPLACE INTO replacements (old_id, new_id, old_name, old_node, new_node, at, how, known) VALUES (?, ?, ?, ?, ?, ?, ?, ?)")
+      .run(r.oldId, r.newId, r.oldName, r.oldNode ?? null, r.newNode ?? null, now, r.how, known.length ? JSON.stringify(known) : null);
+    this.db.prepare("INSERT INTO events (at, id, name, type, detail) VALUES (?, ?, ?, 'replaced', ?)").run(now, r.newId, newName, r.oldName);
+  }
+
+  /** Undo a swap: the mark comes back, and the same pair is not suggested again */
+  undoReplacement(oldId: string): boolean {
+    const row = this.db.prepare("SELECT new_id, at, known FROM replacements WHERE old_id = ?").get(oldId) as
+      | { new_id: string; at: number; known: string | null }
+      | undefined;
+    if (!row) return false;
+    this.db.prepare("DELETE FROM replacements WHERE old_id = ?").run(oldId);
+    this.db.prepare("DELETE FROM events WHERE id = ? AND type = 'replaced' AND at = ?").run(row.new_id, row.at);
+    if (row.known) for (const k of JSON.parse(row.known) as KnownProblem[]) this.setKnown(k);
+    const ignored = this.ignoredReplacements();
+    ignored.add(`${oldId}>${row.new_id}`);
+    this.setState("replacement_ignored", [...ignored]);
+    return true;
+  }
+
+  ignoredReplacements(): Set<string> {
+    return new Set(this.getState<string[]>("replacement_ignored") ?? []);
+  }
+
+  /** Home Assistant entity id → Matter node, as last seen */
+  haEntities(): Map<string, number> {
+    return new Map(this.getState<[string, number][]>("ha_entities") ?? []);
+  }
+
+  setHaEntities(m: Map<string, number>) {
+    this.setState("ha_entities", [...m]);
+  }
+
+  private getState<T>(key: string): T | undefined {
+    const row = this.db.prepare("SELECT value FROM state WHERE key = ?").get(key) as { value: string } | undefined;
+    try {
+      return row ? (JSON.parse(row.value) as T) : undefined;
+    } catch {
+      return undefined;
+    }
+  }
+
+  private setState(key: string, value: unknown) {
+    this.db.prepare("INSERT INTO state (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value").run(key, JSON.stringify(value));
+  }
+
   // ---------- Markers ----------
 
   addMarker(label: string, at = Date.now(), auto = false): Marker {
@@ -343,20 +456,24 @@ export class History {
 
   /** Per snapshot: mean frame error rate and RSSI over the device's links, its traffic; and each link on its own */
   deviceHistory(id: string, since: number): DeviceHistory {
+    // a replaced device's history continues in its successor
+    const chain = [id, ...this.predecessors(id).map((r) => r.id)];
+    const ids = new Set(chain);
+    const marks = chain.map(() => "?").join(",");
     const links = this.db
-      .prepare("SELECT at, a, b, fer, rssi FROM link_samples WHERE (a = ? OR b = ?) AND at >= ? ORDER BY at")
-      .all(id, id, since) as { at: number; a: string; b: string; fer: number | null; rssi: number | null }[];
+      .prepare(`SELECT at, a, b, fer, rssi FROM link_samples WHERE (a IN (${marks}) OR b IN (${marks})) AND at >= ? ORDER BY at`)
+      .all(...chain, ...chain, since) as { at: number; a: string; b: string; fer: number | null; rssi: number | null }[];
     const byAt = new Map<number, { fer: number[]; rssi: number[] }>();
     const perLink: Record<string, SeriesPoint[]> = {};
     for (const r of links) {
-      const other = r.a === id ? r.b : r.a;
+      const other = ids.has(r.a) ? r.b : r.a;
       (perLink[other] ??= []).push({ at: r.at, fer: r.fer ?? undefined, rssi: r.rssi ?? undefined });
       const slot = byAt.get(r.at) ?? { fer: [], rssi: [] };
       if (r.fer != null) slot.fer.push(r.fer);
       if (r.rssi != null) slot.rssi.push(r.rssi);
       byAt.set(r.at, slot);
     }
-    const samples = this.db.prepare("SELECT at, data FROM samples WHERE id = ? AND at >= ? ORDER BY at").all(id, since) as { at: number; data: string }[];
+    const samples = this.db.prepare(`SELECT at, data FROM samples WHERE id IN (${marks}) AND at >= ? ORDER BY at`).all(...chain, since) as { at: number; data: string }[];
     const traffic = new Map(samples.map((r) => [r.at, JSON.parse(r.data) as { a: number; t?: number }]));
     const ats = [...new Set([...byAt.keys(), ...traffic.keys()])].sort((a, b) => a - b);
     const mean = (xs: number[]) => (xs.length ? xs.reduce((a, b) => a + b, 0) / xs.length : undefined);
@@ -369,6 +486,9 @@ export class History {
         available: traffic.get(at) ? traffic.get(at)!.a === 1 : undefined,
       })),
       links: perLink,
+      replaced: this.predecessors(id)
+        .filter((r) => r.at >= since)
+        .map((r) => ({ at: r.at, name: r.name })),
     };
   }
 

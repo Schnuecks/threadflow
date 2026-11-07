@@ -796,6 +796,7 @@ function renderPanel() {
       ${n.known ? "" : `<button class="btn" id="known-btn">${icons.flag}${t.knownMark}</button>`}
       <button class="btn" id="whatif-btn" aria-pressed="${whatIf.has(n.id)}">${icons.alert}${whatIf.has(n.id) ? t.whatIfRestore : t.whatIfSimulate}</button>
     </div>
+    ${replacesSection(n)}
     ${knownSection(n)}
     ${radioSection(n)}
     ${deviceSection(n)}
@@ -825,6 +826,7 @@ function renderPanel() {
   void fillCharts(n);
   panel.querySelector("#focus-btn")?.addEventListener("click", () => setFocus(n.id));
   bindKnown(panel, n);
+  bindReplaces(panel);
   panel.querySelector("#whatif-btn")?.addEventListener("click", () => toggleOutage(n.id));
   panel.querySelectorAll<HTMLButtonElement>("button[data-action]").forEach((b) =>
     b.addEventListener("click", () => askAction(n, b.dataset.action as ActionName)),
@@ -1122,7 +1124,7 @@ async function fillCharts(n: N) {
     // the axis starts with the first value when there is less than a day of history
     const first = data.series[0]?.at ?? to;
     const from = Math.max(to - 24 * 3600_000, first - 5 * 60_000);
-    const ms = markers.map((m) => ({ at: m.at, label: markerLabel(m) }));
+    const ms = [...markers.map((m) => ({ at: m.at, label: markerLabel(m) })), ...(data.replaced ?? []).map((r) => ({ at: r.at, label: t.replacedMarker(r.name) }))];
     const opts = { from, to, markers: ms, locale: lang };
     const series = data.series;
     if (series.filter((p) => p.fer != null || p.traffic != null).length < 2) {
@@ -1379,6 +1381,30 @@ function radioSection(n: N) {
     <p class="muted small fw-source">${esc(t.radioSource(new Date(r.at).toLocaleString(lang, { dateStyle: "medium", timeStyle: "short" }), r.stick ? "Nabu Casa" : ""))}</p>`;
 }
 
+/** The devices this one took the place of; a wrong guess can be undone */
+function replacesSection(n: N) {
+  if (!n.replaces?.length) return "";
+  const date = (at: number) => new Date(at).toLocaleDateString(lang, { dateStyle: "medium" });
+  return n.replaces
+    .map(
+      (r, i) => `<div class="note small"><b>${t.replacesTitle}:</b> ${esc(r.name)} · ${esc(date(r.at))}<br><span class="muted">${esc(t.replacesHow(r.how))}</span>${
+        i === 0 ? `<button class="btn small" data-undo-replacement="${esc(r.id)}">${t.replacesUndo}</button>` : ""
+      }</div>`,
+    )
+    .join("");
+}
+
+function bindReplaces(panel: HTMLElement) {
+  panel.querySelectorAll<HTMLButtonElement>("[data-undo-replacement]").forEach((b) =>
+    b.addEventListener("click", async () => {
+      b.disabled = true;
+      const res = await fetch(`api/replacements/${encodeURIComponent(b.dataset.undoReplacement!)}`, { method: "DELETE" });
+      if (!res.ok) b.disabled = false;
+      toast(res.ok ? t.replacesUndo : t.failed, res.ok);
+    }),
+  );
+}
+
 function knownSection(n: N) {
   if (n.known)
     return `<div class="note known small"><b>${t.knownTitle}:</b> ${esc(n.known.reason)}${
@@ -1492,7 +1518,7 @@ function renderHealth(panel: HTMLElement) {
           ? `<ul class="timeline">${ev
               .map(
                 (e) =>
-                  `<li data-id="${esc(e.id)}"><time>${fmtTime(e.at)}</time><span>${e.id === "network" ? "" : `<b>${esc(nodesById.get(e.id)?.name ?? e.name)}</b> `}${esc(t.eventTypes[e.type] ?? e.type)}${
+                  `<li data-id="${esc(e.id)}"><time>${fmtTime(e.at)}</time><span>${e.id === "network" ? "" : `<b>${esc(nodesById.get(e.id)?.name ?? e.name)}</b> `}${esc(e.type === "replaced" && e.detail ? t.replacedEvent(e.detail) : (t.eventTypes[e.type] ?? e.type))}${
                     e.id === "network" && e.detail ? ` <span class="mono small">${esc(e.detail.replace(">", " → "))}</span>` : ""
                   }</span></li>`,
               )

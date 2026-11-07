@@ -21,3 +21,17 @@ test("names: the user's name wins, areas resolved, other fabrics left out", () =
   assert.deepEqual(names.get(16), { name: "Elfe", area: undefined });
   assert.equal(names.size, 2);
 });
+
+test("entities: entity id to the Matter node of its device", async () => {
+  const { entitiesFrom } = await import("../src/server/hanames.ts");
+  const devices = [
+    { id: "d1", identifiers: [["matter", "deviceid_D8DE4CEB9AB0415B-0000000000000068-MatterNodeDevice"]] as [string, string][], name: "x", name_by_user: null, area_id: null },
+    { id: "d2", identifiers: [["hue", "abc"]] as [string, string][], name: "y", name_by_user: null, area_id: null },
+  ];
+  const m = entitiesFrom(devices, [
+    { entity_id: "light.essen_2", device_id: "d1" },
+    { entity_id: "light.hue", device_id: "d2" },
+    { entity_id: "sun.sun", device_id: null },
+  ]);
+  assert.deepEqual([...m], [["light.essen_2", 104]]);
+});
