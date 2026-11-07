@@ -10,10 +10,16 @@ export interface HaName {
   area?: string;
 }
 interface HaDevice {
+  id?: string;
   identifiers: [string, string][];
   name: string | null;
   name_by_user: string | null;
   area_id: string | null;
+}
+
+interface HaEntity {
+  entity_id: string;
+  device_id: string | null;
 }
 
 const REFRESH = 10 * 60_000;
@@ -40,12 +46,29 @@ export function namesFrom(devices: HaDevice[], areas: Map<string, string>, fabri
   return out;
 }
 
+/** Entity id → Matter node of its device; swaps show up as entities that moved to another node */
+export function entitiesFrom(devices: HaDevice[], entities: HaEntity[], fabric?: string): Map<string, number> {
+  const nodeOf = new Map<string, number>();
+  for (const d of devices)
+    for (const [domain, id] of d.identifiers) {
+      const p = domain === "matter" ? parseIdentifier(id) : undefined;
+      if (p && d.id && (!fabric || p.fabric === fabric)) nodeOf.set(d.id, p.node);
+    }
+  const out = new Map<string, number>();
+  for (const e of entities) {
+    const node = e.device_id ? nodeOf.get(e.device_id) : undefined;
+    if (node != null) out.set(e.entity_id, node);
+  }
+  return out;
+}
+
 export class HaNames {
   private url: string;
   private token: string;
   private log: (...a: unknown[]) => void;
   private devices: HaDevice[] = [];
   private areas = new Map<string, string>();
+  private entities: HaEntity[] | undefined;
   private signature = "";
   /** Called when names or areas changed */
   onChange: () => void = () => {};
@@ -82,11 +105,23 @@ export class HaNames {
     return namesFrom(this.devices, this.areas, hex).get(node);
   }
 
+  /** Entity id → Matter node; undefined until Home Assistant answered */
+  entityNodes(fabric?: number | bigint): Map<string, number> | undefined {
+    if (!this.entities) return undefined;
+    const hex = fabric != null ? BigInt(fabric).toString(16).toUpperCase().padStart(16, "0") : undefined;
+    return entitiesFrom(this.devices, this.entities, hex);
+  }
+
   private async refresh() {
-    const [devices, areas] = await this.query(["config/device_registry/list", "config/area_registry/list"]);
+    const [devices, areas, entities] = await this.query(["config/device_registry/list", "config/area_registry/list", "config/entity_registry/list"]);
     this.devices = devices as HaDevice[];
     this.areas = new Map((areas as { area_id: string; name: string }[]).map((a) => [a.area_id, a.name]));
-    const signature = JSON.stringify([this.devices.map((d) => [d.identifiers, d.name, d.name_by_user, d.area_id]), [...this.areas]]);
+    this.entities = (entities as HaEntity[]).map((e) => ({ entity_id: e.entity_id, device_id: e.device_id }));
+    const signature = JSON.stringify([
+      this.devices.map((d) => [d.identifiers, d.name, d.name_by_user, d.area_id]),
+      [...this.areas],
+      this.entities.map((e) => [e.entity_id, e.device_id]),
+    ]);
     if (signature === this.signature) return;
     if (!this.signature) this.log(`Home Assistant names: ${namesFrom(this.devices, this.areas).size} Matter devices`);
     this.signature = signature;

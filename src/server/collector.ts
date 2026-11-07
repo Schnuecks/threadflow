@@ -8,6 +8,7 @@
 import type { Graph, HealthReport, NetworkInfo, SourceStatus, SpectrumInfo } from "../shared/graph.ts";
 import { diagnose } from "./doctor.ts";
 import type { History } from "./history.ts";
+import { entityMoves, findReplacements, goneDevices } from "./replacements.ts";
 import { buildNetwork, decodeDataset, type Dataset } from "./network.ts";
 import { MatterClient } from "./matter.ts";
 import { otbrActiveDataset, otbrNode, otbrPending, type OtbrNode, type PendingChange } from "./otbr.ts";
@@ -37,6 +38,8 @@ export interface CollectorOptions {
   radio?: RadioFirmware;
   /** Names people gave their devices elsewhere (Home Assistant), by Matter node id */
   deviceName?: (matterNodeId: number) => { name: string; area?: string } | undefined;
+  /** Home Assistant entity id → Matter node, to recognise swaps; undefined while unknown */
+  entityNodes?: () => Map<string, number> | undefined;
   log: (...args: unknown[]) => void;
 }
 
@@ -238,11 +241,6 @@ export class Collector {
       this.opts.history.rememberMatterIds(this.graph);
       this.rememberRouters();
       this.addTraffic();
-      const known = this.opts.history.known();
-      for (const n of this.graph.nodes) {
-        const k = known.find((k) => k.id === n.id || (k.matterNodeId != null && k.matterNodeId === n.matterNodeId));
-        if (k) n.known = k.until ? { reason: k.reason, until: k.until } : { reason: k.reason };
-      }
       this.addFirmware();
       const radio = this.opts.radio?.status();
       const own = this.otbr?.extAddress?.toUpperCase();
@@ -255,12 +253,72 @@ export class Collector {
           const own = n.matterNodeId != null ? this.opts.deviceName(n.matterNodeId) : undefined;
           if (own) Object.assign(n, own.area ? { name: own.name, area: own.area } : { name: own.name });
         }
+      // swaps need the final names
+      this.settleReplacements();
+      const known = this.opts.history.known();
+      for (const n of this.graph.nodes) {
+        const k = known.find((k) => k.id === n.id || (k.matterNodeId != null && k.matterNodeId === n.matterNodeId));
+        if (k) n.known = k.until ? { reason: k.reason, until: k.until } : { reason: k.reason };
+        const before = this.opts.history.predecessors(n.id);
+        if (before.length) n.replaces = before;
+      }
       // the channel is not part of the diagnostics; the border router's dataset knows it
       for (const net of this.graph.networks)
         if (this.dataset?.channel != null && (!this.dataset.extPanId || this.dataset.extPanId === net.extPanId)) net.channel = this.dataset.channel;
       this.emit("graph", this.graph);
       this.examine();
     }, 300);
+  }
+
+  /** Undo a recognised swap; false if there is none for that device */
+  undoReplacement(oldId: string): boolean {
+    const done = this.opts.history.undoReplacement(oldId);
+    if (done) this.scheduleRebuild();
+    return done;
+  }
+
+  /**
+   * Recognise swaps on its own (see replacements.ts), and drop known-problem marks of devices that
+   * are gone for good: removed from the Matter server, or not seen for a week.
+   */
+  private settleReplacements() {
+    const history = this.opts.history;
+    // half a picture would make present devices look gone
+    if (this.incomplete || !this.graph.networks.length || !this.nodes.size) return;
+    const now = Date.now();
+    try {
+      const entities = this.opts.entityNodes?.();
+      const before = history.haEntities();
+      const moves = entities && before.size ? entityMoves(before, entities) : [];
+      const ids = history.matterIds();
+      const gone = goneDevices(this.graph.nodes, history.leftSince(now - 14 * 24 * 3600_000), ids, (id) => history.lastAvailable(id));
+      const existing = history.replacements();
+      const found = findReplacements({
+        present: this.graph.nodes,
+        gone,
+        firstSeen: (id) => history.firstSeen(id),
+        moves,
+        idOfNode: (node) => this.graph.nodes.find((n) => n.matterNodeId === node)?.id ?? ids.get(node) ?? `matter:${node}`,
+        taken: { olds: new Set(existing.map((r) => r.id)), news: new Set(existing.map((r) => r.newId)) },
+        ignored: history.ignoredReplacements(),
+      });
+      for (const r of found) {
+        const name = this.graph.nodes.find((n) => n.id === r.newId)?.name ?? r.newId;
+        history.addReplacement(r, name, now);
+        this.opts.log(`Replacement: ${name} replaces ${r.oldName} (${r.how === "ha" ? "entities moved in Home Assistant" : "same name"})`);
+      }
+      if (entities) history.setHaEntities(entities);
+      for (const k of history.known(now)) {
+        if (this.graph.nodes.some((n) => n.id === k.id || (k.matterNodeId != null && n.matterNodeId === k.matterNodeId))) continue;
+        const removed = k.matterNodeId != null && !this.nodes.has(k.matterNodeId);
+        if (removed || (history.lastSeen(k.id) ?? k.at) < now - 7 * 24 * 3600_000) {
+          history.clearKnown(k.id);
+          this.opts.log(`Known problem of ${k.id} dropped: the device is gone`);
+        }
+      }
+    } catch (e) {
+      this.opts.log(`Replacements: ${(e as Error).message}`);
+    }
   }
 
   /** Network overview, history and doctor after every rebuild */

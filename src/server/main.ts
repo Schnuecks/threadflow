@@ -60,6 +60,7 @@ const collector = new Collector({
   firmware,
   radio,
   deviceName: haNames ? (id) => haNames.get(id, collector.serverInfo?.compressed_fabric_id) : undefined,
+  entityNodes: haNames ? () => haNames.entityNodes(collector.serverInfo?.compressed_fabric_id) : undefined,
   log,
 });
 if (firmware) firmware.onChange = () => collector.rebuild();
@@ -281,6 +282,12 @@ const server = http.createServer((req, res) => {
   if (url.pathname === "/api/commission/attempts") return json(res, 200, history.commissionAttempts());
   if (url.pathname === "/api/refresh" && req.method === "POST") return void postRefresh(req, res);
   if (url.pathname === "/api/dismiss" && (req.method === "POST" || req.method === "DELETE")) return void postDismiss(req, res);
+  const replacement = /^\/api\/replacements\/([^/]+)$/.exec(url.pathname);
+  if (replacement && req.method === "DELETE") {
+    if (!sameOrigin(req)) return json(res, 403, { error: "cross-origin request refused" });
+    if (!collector.undoReplacement(decodeURIComponent(replacement[1]))) return json(res, 404, { error: "no such replacement" });
+    return json(res, 200, { ok: true });
+  }
   const known = /^\/api\/known\/([^/]+)$/.exec(url.pathname);
   if (known && (req.method === "POST" || req.method === "DELETE")) return void postKnown(req, res, decodeURIComponent(known[1]));
   if (url.pathname === "/api/health/acknowledge" && (req.method === "POST" || req.method === "DELETE")) {

@@ -34,6 +34,8 @@ export interface GraphNode {
   silent?: boolean;
   /** Marked as a known problem */
   known?: { reason: string; until?: number };
+  /** The devices it replaced, newest first; their history continues in this one */
+  replaces?: ReplacementInfo[];
   /** Unicast packets per minute (sent + received) between the last two diagnostics, routers only */
   traffic?: number;
   /** End devices attached to this router that no other node accounts for */
@@ -303,6 +305,18 @@ export interface DeviceHistory {
   series: SeriesPoint[];
   /** Per neighbour: frame error rate and RSSI of that link over time */
   links: Record<string, SeriesPoint[]>;
+  /** When devices were swapped within this history */
+  replaced?: { at: number; name: string }[];
+}
+
+/** One device taking the place of another */
+export interface ReplacementInfo {
+  /** Graph id and name of the old device */
+  id: string;
+  name: string;
+  at: number;
+  /** How it was recognised: entities moved in Home Assistant, or the same name */
+  how: "ha" | "name";
 }
 
 export interface Comparison {
