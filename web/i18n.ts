@@ -2,6 +2,8 @@
 
 const en = {
   search: "Find device…",
+  searchHits: (n: number) => `${n} device${n === 1 ? "" : "s"} · ↑↓ Enter`,
+  searchNone: "No device found",
   matterServer: "Matter server",
   borderRouter: "Border router",
   connected: "connected",
@@ -312,6 +314,8 @@ const en = {
 
 const de: typeof en = {
   search: "Gerät suchen…",
+  searchHits: (n: number) => `${n} Gerät${n === 1 ? "" : "e"} · ↑↓ Enter`,
+  searchNone: "Kein Gerät gefunden",
   matterServer: "Matter-Server",
   borderRouter: "Border Router",
   connected: "verbunden",
