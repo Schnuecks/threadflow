@@ -413,6 +413,8 @@ const flowSignature = () =>
 /** Devices assumed to have failed in the simulation; nothing is sent to them */
 const whatIf = new Set<string>();
 let focusRoot: string | undefined;
+/** Devices matching the search while something is typed */
+let searchHits: Set<string> | undefined;
 let focusHops = 2;
 let focusIds: Set<string> | undefined;
 let lastClick = { id: "", at: 0 };
@@ -574,19 +576,24 @@ function syncLinkMaterials(links: GraphLink[]) {
 
 function refreshStyles() {
   const focus = hovered ?? selected;
+  // while searching, the hits stand out and everything else fades far back
+  const hits = searchHits && focus === undefined ? searchHits : undefined;
   for (const n of nodesById.values()) {
-    const dim = focus !== undefined && !focusSet.has(n.id);
+    const dim = hits ? !hits.has(n.id) : focus !== undefined && !focusSet.has(n.id);
     n.__obj?.traverse((o) => {
       const m = (o as THREE.Mesh).material as THREE.Material | undefined;
       if (!m) return;
       m.userData.baseOpacity ??= m.opacity;
-      m.opacity = dim ? m.userData.baseOpacity * 0.18 : m.userData.baseOpacity;
+      m.opacity = dim ? m.userData.baseOpacity * (hits ? 0.06 : 0.18) : m.userData.baseOpacity;
       m.transparent = true;
     });
+    n.__obj?.scale.setScalar(hits?.has(n.id) ? 1.6 : 1);
   }
   for (const l of graph.links) {
     const m = linkMaterials.get(linkKey(l));
-    if (m) m.opacity = focus && l.source !== focus && l.target !== focus ? 0.06 : LINK_OPACITY;
+    if (!m) continue;
+    if (hits) m.opacity = hits.has(l.source) && hits.has(l.target) ? LINK_OPACITY : 0.02;
+    else m.opacity = focus && l.source !== focus && l.target !== focus ? 0.06 : LINK_OPACITY;
   }
 }
 
@@ -1103,15 +1110,100 @@ function renderLegend() {
   ].join("");
 }
 
-// Search: jump to the first device whose name matches
+// Search: hits stand out in the mesh while typing and are listed below the field
 const search = document.getElementById("search") as HTMLInputElement;
+const results = document.getElementById("search-results")!;
 document.querySelector(".search-icon")!.innerHTML = icons.search;
 search.placeholder = t.search;
+let searchList: N[] = [];
+let searchIndex = 0;
+
+function findDevices(query: string): N[] {
+  const q = query.trim().toLowerCase();
+  if (!q) return [];
+  const score = (n: N) => {
+    const name = n.name.toLowerCase();
+    if (name === q) return 0;
+    if (name.startsWith(q)) return 1;
+    if (name.includes(q)) return 2;
+    if (n.area?.toLowerCase().includes(q)) return 3;
+    if ([n.vendor, n.model, t.roles[n.role], n.extAddress].some((x) => x?.toLowerCase().includes(q))) return 4;
+    if (n.matterNodeId != null && String(n.matterNodeId) === q) return 4;
+    return -1;
+  };
+  return [...nodesById.values()]
+    .map((n) => [n, score(n)] as const)
+    .filter(([, s]) => s >= 0)
+    .sort((a, b) => a[1] - b[1] || a[0].name.localeCompare(b[0].name, lang))
+    .map(([n]) => n);
+}
+
+function runSearch() {
+  searchList = findDevices(search.value);
+  searchIndex = 0;
+  searchHits = search.value.trim() ? new Set(searchList.map((n) => n.id)) : undefined;
+  refreshStyles();
+  renderResults();
+}
+
+function renderResults() {
+  if (!searchHits) {
+    results.hidden = true;
+    return;
+  }
+  results.hidden = false;
+  results.innerHTML = searchList.length
+    ? `<div class="count">${esc(t.searchHits(searchList.length))}</div>` +
+      searchList
+        .map(
+          (n, i) => `<button type="button" class="hit${i === searchIndex ? " active" : ""}" data-id="${esc(n.id)}">
+            <span class="dot" style="background:${n.available ? C[n.kind] : C.poor}"></span>
+            <span class="name">${esc(n.name)}</span>
+            <span class="meta">${esc([n.area, t.roles[n.role], n.available ? "" : t.offline].filter(Boolean).join(" · "))}</span>
+          </button>`,
+        )
+        .join("")
+    : `<div class="count">${t.searchNone}</div>`;
+  results.querySelector(".hit.active")?.scrollIntoView({ block: "nearest" });
+}
+
+function pickResult(n: N | undefined) {
+  if (!n) return;
+  clearSearch();
+  search.blur();
+  select(n.id, true);
+}
+
+function clearSearch() {
+  search.value = "";
+  searchHits = undefined;
+  searchList = [];
+  results.hidden = true;
+  refreshStyles();
+}
+
+search.addEventListener("input", runSearch);
+search.addEventListener("blur", () => (results.hidden = true));
+search.addEventListener("focus", () => search.value.trim() && runSearch());
 search.addEventListener("keydown", (e) => {
-  if (e.key !== "Enter") return;
-  const q = search.value.trim().toLowerCase();
-  const hit = graph.nodes.find((n) => n.name.toLowerCase().includes(q) || n.extAddress?.toLowerCase() === q);
-  if (hit) select(hit.id, true);
+  if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+    e.preventDefault();
+    if (!searchList.length) return;
+    searchIndex = (searchIndex + (e.key === "ArrowDown" ? 1 : searchList.length - 1)) % searchList.length;
+    renderResults();
+  } else if (e.key === "Enter") pickResult(searchList[searchIndex]);
+  else if (e.key === "Escape") {
+    e.stopPropagation();
+    clearSearch();
+    search.blur();
+  }
+});
+// mousedown, so the pick happens before the field loses focus
+results.addEventListener("mousedown", (e) => {
+  const b = (e.target as HTMLElement).closest<HTMLButtonElement>(".hit");
+  if (!b) return;
+  e.preventDefault();
+  pickResult(nodesById.get(b.dataset.id!));
 });
 addEventListener("keydown", (e) => {
   if (dialog.open) return;
