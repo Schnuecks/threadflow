@@ -137,6 +137,17 @@ const de: Record<string, Advice> = {
     ],
     ok: "Alle Geräte erreichbar",
   },
+  replaced_leftover: {
+    title: (p) => `Altes Gerät ${p.name} ist noch im Matter-Server`,
+    why: (p) =>
+      `${p.newName} hat ${p.name} ersetzt. Das alte Gerät (Knoten ${p.node}) antwortet nicht mehr, steht aber noch im Matter-Server. ThreadFlow blendet es aus. In Home Assistant bleiben seine Entitäten als „nicht verfügbar“ stehen, bis der Knoten entfernt ist.`,
+    steps: () => [
+      "„Alten Knoten entfernen“ drücken und mit dem Namen bestätigen. Das geht nur, solange das alte Gerät nicht antwortet.",
+      "Danach verschwinden auch die verwaisten Entitäten in Home Assistant.",
+      "War es kein Tausch: beim neuen Gerät „Kein Tausch“ wählen.",
+    ],
+    ok: "Keine alten Geräte nach einem Tausch",
+  },
   matter_stuck: {
     title: (p) => (p.how === "offline" ? `${p.name} funkt, aber Matter antwortet nicht` : `${p.name} antwortet nicht mehr`),
     why: (p) =>
@@ -567,6 +578,18 @@ const PENDING_EN: Advice = {
   ok: "No change announced",
 };
 en.pending_change = PENDING_EN;
+en.replaced_leftover = {
+  title: (p) => `Old device ${p.name} is still on the Matter server`,
+  why: (p) =>
+    `${p.newName} replaced ${p.name}. The old device (node ${p.node}) no longer answers but is still on the Matter server. ThreadFlow hides it. In Home Assistant its entities stay as "unavailable" until the node is removed.`,
+  steps: () => [
+    "Press “Remove old node” and confirm with the name. This only works while the old device does not answer.",
+    "Its orphaned entities in Home Assistant go with it.",
+    "If it was not a swap, choose “Not a swap” on the new device.",
+  ],
+  ok: "No old devices left after a swap",
+};
+
 en.matter_stuck = {
   title: (p) => (p.how === "offline" ? `${p.name} is on the radio, but Matter does not answer` : `${p.name} stopped answering`),
   why: (p) =>

@@ -112,3 +112,16 @@ test("commissioning errors are sorted into what to do next", () => {
   assert.equal(commissionReason("whatever", "not-discovered"), "not-discovered");
   assert.equal(commissionReason("something new", "other"), "other");
 });
+
+test("remove_node: only a replaced device that does not answer, confirmed by its name", () => {
+  const old = { name: "Essen 5" };
+  const p = plan({ action: "remove_node", nodeId: 21, confirm: " Essen 5 " }, gone, old);
+  assert.equal(p.command, "remove_node");
+  assert.deepEqual(p.args, { node_id: 21 });
+  // not recorded as a swap
+  refused(() => plan({ action: "remove_node", nodeId: 21, confirm: "Essen 5" }, gone), 409);
+  // still answers
+  refused(() => plan({ action: "remove_node", nodeId: 16, confirm: "Essen 5" }, lamp, old), 409);
+  refused(() => plan({ action: "remove_node", nodeId: 21, confirm: "Essen" }, gone, old));
+  refused(() => plan({ action: "remove_node", nodeId: 21 }, gone, old));
+});

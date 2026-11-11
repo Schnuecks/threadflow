@@ -1,6 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { entityMoves, findReplacements, goneDevices, type GoneDevice, type PresentDevice } from "../src/server/replacements.ts";
+import { entityMoves, findReplacements, goneDevices, setAsideReplaced, type GoneDevice, type PresentDevice } from "../src/server/replacements.ts";
+import type { Graph, GraphNode } from "../src/shared/graph.ts";
 import { History } from "../src/server/history.ts";
 
 const none = { olds: new Set<string>(), news: new Set<string>() };
@@ -133,4 +134,28 @@ test("history: restarts seen, an event standing for several", () => {
   assert.equal(h.restartsOf("A"), 3);
   assert.equal(h.restartsOf("C"), 0);
   h.close();
+});
+
+test("old devices of a swap are set aside while they do not answer", () => {
+  const node = (id: string, matterNodeId: number, available: boolean, name = id): GraphNode => ({ id, name, kind: "matter", role: "router", available, matterNodeId });
+  const graph: Graph = {
+    networks: [],
+    nodes: [node("A1", 104, false, "Essen 5"), node("B1", 126, true, "Essen 5"), node("C1", 50, true, "Flur"), node("D1", 60, true, "Bad")],
+    links: [
+      { source: "A1", target: "C1", type: "router" },
+      { source: "B1", target: "C1", type: "router" },
+    ],
+    builtAt: 0,
+  };
+  // the old one is listed under its node id when the swap was recorded before its address was known
+  const g = setAsideReplaced(graph, [
+    { id: "matter:104", newId: "B1", oldNode: 104, at: 5 },
+    // answers again: stays
+    { id: "D1", newId: "C1", oldNode: 60, at: 6 },
+  ]);
+  assert.deepEqual(g.nodes.map((n) => n.id), ["B1", "C1", "D1"]);
+  assert.deepEqual(g.links, [{ source: "B1", target: "C1", type: "router" }]);
+  assert.deepEqual(g.replaced, [{ id: "A1", name: "Essen 5", matterNodeId: 104, newId: "B1", newName: "Essen 5", at: 5 }]);
+  // nothing to set aside: the same graph
+  assert.equal(setAsideReplaced(graph, []), graph);
 });

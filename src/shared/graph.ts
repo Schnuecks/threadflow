@@ -107,6 +107,19 @@ export interface Graph {
   links: GraphLink[];
   /** When this graph was built (ms since epoch) */
   builtAt: number;
+  /** Old devices that were swapped and no longer answer: still known to the Matter server, not shown */
+  replaced?: ReplacedNode[];
+}
+
+/** An old device left behind on the Matter server after a swap */
+export interface ReplacedNode {
+  id: string;
+  name: string;
+  matterNodeId: number;
+  /** The device that took its place */
+  newId: string;
+  newName: string;
+  at: number;
 }
 
 /** One controller (fabric) a device belongs to */
@@ -240,7 +253,7 @@ export type Severity = "critical" | "warning" | "info";
 export interface Finding {
   code: string;
   /** Something the user can do right from the finding */
-  action?: { type: "interview"; matterNodeId: number };
+  action?: { type: "interview" | "remove_node"; matterNodeId: number };
   severity: Severity;
   /** Graph node ids the finding is about */
   nodes: string[];

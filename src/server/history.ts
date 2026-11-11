@@ -368,10 +368,11 @@ export class History {
       .map((r) => ({ id: String(r.id), name: String(r.name), at: Number(r.at) }));
   }
 
-  replacements(): (ReplacementInfo & { newId: string })[] {
-    return (this.db.prepare("SELECT old_id, new_id, old_name, at, how FROM replacements ORDER BY at DESC").all() as Record<string, unknown>[]).map((r) => ({
+  replacements(): (ReplacementInfo & { newId: string; oldNode?: number })[] {
+    return (this.db.prepare("SELECT old_id, new_id, old_name, old_node, at, how FROM replacements ORDER BY at DESC").all() as Record<string, unknown>[]).map((r) => ({
       id: String(r.old_id),
       newId: String(r.new_id),
+      ...(r.old_node != null ? { oldNode: Number(r.old_node) } : {}),
       name: String(r.old_name),
       at: Number(r.at),
       how: r.how === "ha" ? "ha" : "name",

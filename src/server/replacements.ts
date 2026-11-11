@@ -7,6 +7,12 @@
 //   last seen carries the same name, and nobody else does.
 //
 // A wrong guess can be undone; it is then remembered and not made again.
+//
+// The old device often stays behind on the Matter server, unreachable for good. It is then set aside
+// instead of being shown as a device of its own; removing it from the Matter server is left to the
+// user (see actions.ts), never done on its own.
+
+import type { Graph, ReplacedNode } from "../shared/graph.ts";
 
 export interface PresentDevice {
   id: string;
@@ -127,4 +133,26 @@ export function findReplacements(input: {
     add({ oldId: old.id, oldName: old.name, oldNode: old.matterNodeId, newId: fresh.id, newNode: fresh.matterNodeId, how: "name" });
   }
   return out;
+}
+
+/**
+ * Take old devices of recorded swaps out of the graph while they do not answer. One that answers
+ * again stays: then it was no swap, or the old device is back in use.
+ */
+export function setAsideReplaced(graph: Graph, swaps: { id: string; newId: string; oldNode?: number; at: number }[]): Graph {
+  const byId = new Map(graph.nodes.map((n) => [n.id, n]));
+  const aside: ReplacedNode[] = [];
+  for (const s of swaps) {
+    const old = byId.get(s.id) ?? graph.nodes.find((n) => s.oldNode != null && n.matterNodeId === s.oldNode);
+    if (!old || old.available || old.matterNodeId == null || old.id === s.newId || aside.some((a) => a.id === old.id)) continue;
+    aside.push({ id: old.id, name: old.name, matterNodeId: old.matterNodeId, newId: s.newId, newName: byId.get(s.newId)?.name ?? s.newId, at: s.at });
+  }
+  if (!aside.length) return graph;
+  const gone = new Set(aside.map((a) => a.id));
+  return {
+    ...graph,
+    nodes: graph.nodes.filter((n) => !gone.has(n.id)),
+    links: graph.links.filter((l) => !gone.has(l.source) && !gone.has(l.target)),
+    replaced: aside,
+  };
 }

@@ -842,7 +842,7 @@ function renderPanel() {
 
 // ---------- Device details and actions ----------
 
-type ActionName = "identify" | "rename" | "interview" | "ping" | "remove_fabric" | "open_window" | "commission";
+type ActionName = "identify" | "rename" | "interview" | "ping" | "remove_fabric" | "remove_node" | "open_window" | "commission";
 
 function deviceSection(n: N): string {
   if (n.matterNodeId == null) return "";
@@ -893,6 +893,7 @@ const actionLabel = (a: string) =>
     interview: t.interview,
     ping: t.ping,
     remove_fabric: t.removeFabricTitle,
+    remove_node: t.removeNode,
     open_window: t.openWindow,
     commission: t.addDevice,
   })[a] ?? a;
@@ -955,6 +956,30 @@ function askRemoveFabric(n: N, f: FabricInfo) {
   input.focus();
 }
 
+/** Removing an old device from the Matter server: explain, then require its name */
+function askRemoveNode(nodeId: number, name: string, newName: string) {
+  dialog.innerHTML = `
+    <form method="dialog">
+      <h2>${t.removeNode} – ${esc(name)}</h2>
+      <p>${esc(t.removeNodeText(name, newName))}</p>
+      <input name="confirm" autocomplete="off" placeholder="${esc(t.typeName(name))}" />
+      <div class="buttons">
+        <button class="btn" value="cancel" formnovalidate>${t.cancel}</button>
+        <button class="btn danger" value="ok" disabled>${t.removeNode}</button>
+      </div>
+    </form>`;
+  const input = dialog.querySelector("input")!;
+  const ok = dialog.querySelector<HTMLButtonElement>('button[value="ok"]')!;
+  input.addEventListener("input", () => (ok.disabled = input.value.trim() !== name));
+  dialog.onclose = () => {
+    if (dialog.returnValue !== "ok" || input.value.trim() !== name) return;
+    void runAction({ action: "remove_node", nodeId, confirm: input.value.trim() });
+  };
+  dialog.returnValue = "";
+  dialog.showModal();
+  input.focus();
+}
+
 /** Show the setup code of an opened window with a countdown */
 function showWindow(n: N, w: CommissioningWindow) {
   dialog.innerHTML = `
@@ -994,6 +1019,7 @@ function askAction(n: N, action: ActionName) {
     ping: t.pingText(n.name),
     open_window: t.openWindowText(n.name),
     remove_fabric: "",
+    remove_node: "",
     commission: "",
   }[action];
   dialog.innerHTML = `
@@ -1477,6 +1503,7 @@ function findingCard(f: Finding, i: number) {
     <details ${f.severity === "critical" && !f.known ? "open" : ""}><summary>${t.whatToDo}</summary><ol>${a.steps(p).map((s) => `<li>${esc(s)}</li>`).join("")}</ol></details>
     <div class="actions" style="margin:0">
       ${f.action?.type === "interview" ? `<button class="btn small primary" data-revive="${f.action.matterNodeId}">${icons.refresh}${t.reconnect}</button>` : ""}
+      ${f.action?.type === "remove_node" && status?.actions !== false ? `<button class="btn small danger" data-remove-node="${i}">${t.removeNode}</button>` : ""}
       ${f.nodes.length ? `<button class="btn small" data-show="${i}">${icons.radar}${t.showInMesh}</button>` : ""}
       ${f.key ? `<button class="btn small" data-dismiss="${i}">${f.dismissed ? t.noteRestore : t.noteDone}</button>` : ""}
       ${f.code === "single_point" || f.code === "single_border_router" ? `<button class="btn small" data-simulate="${esc(f.nodes[0] ?? "")}">${icons.alert}${t.whatIfSimulate}</button>` : ""}
@@ -1557,6 +1584,12 @@ function renderHealth(panel: HTMLElement) {
     }),
   );
   panel.querySelectorAll<HTMLButtonElement>("button[data-simulate]").forEach((b) => b.addEventListener("click", () => toggleOutage(b.dataset.simulate!)));
+  panel.querySelectorAll<HTMLButtonElement>("button[data-remove-node]").forEach((b) =>
+    b.addEventListener("click", () => {
+      const f = h!.findings[Number(b.dataset.removeNode)];
+      askRemoveNode(f.action!.matterNodeId, String(f.params?.name ?? ""), String(f.params?.newName ?? ""));
+    }),
+  );
   panel.querySelectorAll<HTMLButtonElement>("button[data-revive]").forEach((b) =>
     b.addEventListener("click", () => {
       b.disabled = true;

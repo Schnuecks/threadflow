@@ -177,6 +177,9 @@ const en = {
   replacesTitle: "Replaces",
   replacesHow: (how: string): string => (how === "ha" ? "recognised by the entities moved in Home Assistant" : "recognised by the same name"),
   replacesUndo: "Not a swap",
+  removeNode: "Remove old node",
+  removeNodeText: (name: string, newName: string) =>
+    `${name} was replaced by ${newName} and no longer answers. Its node is removed from the Matter server, and Home Assistant drops its entities. This cannot be undone: to use the old device again, it has to be reset and added anew.`,
   oldDevice: (name: string) => `${name} (old)`,
   replacedEvent: (name: string) => `replaced ${name}`,
   replacedMarker: (name: string) => `Swap: ${name}`,
@@ -484,6 +487,9 @@ const de: typeof en = {
   replacesTitle: "Ersetzt",
   replacesHow: (how: string): string => (how === "ha" ? "erkannt an den umgezogenen Entitäten in Home Assistant" : "erkannt am gleichen Namen"),
   replacesUndo: "Kein Tausch",
+  removeNode: "Alten Knoten entfernen",
+  removeNodeText: (name: string, newName: string) =>
+    `${name} wurde durch ${newName} ersetzt und antwortet nicht mehr. Der Knoten wird aus dem Matter-Server entfernt, Home Assistant löscht seine Entitäten. Das lässt sich nicht rückgängig machen: Um das alte Gerät wieder zu nutzen, muss es zurückgesetzt und neu gekoppelt werden.`,
   oldDevice: (name: string) => `${name} (alt)`,
   replacedEvent: (name: string) => `ersetzt ${name}`,
   replacedMarker: (name: string) => `Tausch: ${name}`,

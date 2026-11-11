@@ -317,6 +317,17 @@ export function diagnose(input: DoctorInput): { score: number; findings: Finding
       })),
   );
 
+  // An old device the Matter server still keeps after a swap; removing it is up to the user
+  check("replaced_leftover", () =>
+    (graph.replaced ?? []).map((r) => ({
+      code: "replaced_leftover",
+      severity: "info" as const,
+      nodes: [r.newId],
+      params: { name: r.name, newName: r.newName, node: r.matterNodeId },
+      action: { type: "remove_node" as const, matterNodeId: r.matterNodeId },
+    })),
+  );
+
   // Thread says the radio is alive, Matter says the device does not answer: a hung session
   check("matter_stuck", () =>
     graph.nodes
