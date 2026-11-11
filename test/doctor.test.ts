@@ -397,3 +397,11 @@ test("notes marked as done are remembered and can be undone", () => {
   h.setDismissed("a|{}", false);
   assert.equal(h.dismissed().size, 0);
 });
+
+test("an old device left on the Matter server after a swap can be removed from its finding", () => {
+  const replaced = [{ id: "old", name: "Essen 5", matterNodeId: 104, newId: "lamp1", newName: "Essen 5", at: 0 }];
+  const f = diagnose(input({ graph: { ...graph, replaced } })).findings.find((x) => x.code === "replaced_leftover");
+  assert.equal(f?.severity, "info");
+  assert.deepEqual(f?.nodes, ["lamp1"]);
+  assert.deepEqual(f?.action, { type: "remove_node", matterNodeId: 104 });
+});

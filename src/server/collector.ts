@@ -8,7 +8,7 @@
 import type { Graph, HealthReport, NetworkInfo, SourceStatus, SpectrumInfo } from "../shared/graph.ts";
 import { diagnose } from "./doctor.ts";
 import type { History } from "./history.ts";
-import { entityMoves, findReplacements, goneDevices } from "./replacements.ts";
+import { entityMoves, findReplacements, goneDevices, setAsideReplaced } from "./replacements.ts";
 import { buildNetwork, decodeDataset, type Dataset } from "./network.ts";
 import { MatterClient } from "./matter.ts";
 import { otbrActiveDataset, otbrNode, otbrPending, type OtbrNode, type PendingChange } from "./otbr.ts";
@@ -265,12 +265,18 @@ export class Collector {
         const since = n.device?.rebootCount != null ? this.opts.history.firstSeen(n.id) : undefined;
         if (n.device && since != null) n.device.restartsSeen = { count: this.opts.history.restartsOf(n.id), since };
       }
+      this.graph = setAsideReplaced(this.graph, this.opts.history.replacements());
       // the channel is not part of the diagnostics; the border router's dataset knows it
       for (const net of this.graph.networks)
         if (this.dataset?.channel != null && (!this.dataset.extPanId || this.dataset.extPanId === net.extPanId)) net.channel = this.dataset.channel;
       this.emit("graph", this.graph);
       this.examine();
     }, 300);
+  }
+
+  /** The old device of a swap, set aside because it no longer answers */
+  replacedNode(matterNodeId: number) {
+    return this.graph.replaced?.find((r) => r.matterNodeId === matterNodeId);
   }
 
   /** Undo a recognised swap; false if there is none for that device */

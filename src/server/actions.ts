@@ -1,5 +1,6 @@
 // Management actions on single Matter devices. Each one is checked first, then sent to the Matter
-// server, and recorded with its outcome. Nothing here restarts the Matter server or removes a node.
+// server, and recorded with its outcome. Nothing here restarts the Matter server. A node is only
+// removed when it was replaced, does not answer, and the user typed its name.
 
 import type { ActionRecord, CommissioningWindow, FabricInfo, ParsedCode } from "../shared/graph.ts";
 import { withRetry } from "./commissioning.ts";
@@ -7,7 +8,7 @@ import { otbrActiveDataset } from "./otbr.ts";
 import type { Collector } from "./collector.ts";
 import { identifyEndpoint, isThreadNode, matterName, type MatterNode } from "./topology.ts";
 
-export type ActionName = "identify" | "rename" | "interview" | "ping" | "remove_fabric" | "open_window" | "commission";
+export type ActionName = "identify" | "rename" | "interview" | "ping" | "remove_fabric" | "remove_node" | "open_window" | "commission";
 
 export interface ActionRequest {
   action: ActionName;
@@ -18,7 +19,7 @@ export interface ActionRequest {
   seconds?: number;
   /** remove_fabric: fabric index on the device */
   fabricIndex?: number;
-  /** remove_fabric: the device name, typed by the user */
+  /** remove_fabric, remove_node: the device name, typed by the user */
   confirm?: string;
   /** commission: QR code payload (MT:…) or manual pairing code */
   code?: string;
@@ -131,7 +132,8 @@ export function commissionReason(message: string, reason?: string): string {
   return reason ?? "other";
 }
 
-export function plan(req: ActionRequest, node: MatterNode | undefined): { command: string; args: Record<string, unknown>; timeout: number; detail?: string } {
+/** `replaced`: the node is the old device of a recorded swap (only then can it be removed) */
+export function plan(req: ActionRequest, node: MatterNode | undefined, replaced?: { name: string }): { command: string; args: Record<string, unknown>; timeout: number; detail?: string } {
   if (!node) throw new ActionError("unknown Matter node", 404);
   const node_id = node.node_id;
   switch (req.action) {
@@ -173,6 +175,13 @@ export function plan(req: ActionRequest, node: MatterNode | undefined): { comman
         timeout: 30_000,
         detail: `fabric ${index}`,
       };
+    }
+    case "remove_node": {
+      if (!replaced) throw new ActionError("only an old device that was replaced can be removed here", 409);
+      // a device that answers is in use: removing it would cut it off
+      if (node.available) throw new ActionError("the device answers; only an unreachable old device can be removed", 409);
+      if (String(req.confirm ?? "").trim() !== replaced.name) throw new ActionError("type the device name to confirm");
+      return { command: "remove_node", args: { node_id }, timeout: 60_000 };
     }
     case "open_window": {
       if (!node.available) throw new ActionError("the device is not reachable");
@@ -316,13 +325,14 @@ export class Actions {
   async run(req: ActionRequest): Promise<{ record: ActionRecord; data?: CommissioningWindow }> {
     if (req.action === "commission") return this.commission(req);
     const node = this.collector.node(req.nodeId);
-    const step = plan(req, node);
+    const replaced = this.collector.replacedNode(req.nodeId);
+    const step = plan(req, node, replaced);
     const record: ActionRecord = {
       id: ++this.seq,
       at: Date.now(),
       action: req.action,
       matterNodeId: req.nodeId,
-      nodeName: matterName(node!),
+      nodeName: replaced?.name ?? matterName(node!),
       detail: step.detail,
       pending: true,
     };
