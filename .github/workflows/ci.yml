@@ -2,10 +2,8 @@ name: CI
 
 # Pull requests, main and version tags: type check, tests and client build, then an image build
 # with a start test and a Trivy scan for known vulnerabilities.
-# The image goes to ghcr.io on every push to main (tag "main") and on a version tag
-# (v1.2.3 → 1.2.3, 1.2, latest). Pull requests only build it.
-# All jobs run on the self-hosted runner on the root server (label "hessis", its own
-# Docker daemon via dind), so the private repository uses no Actions minutes.
+# Only after all checks pass does the multi-arch image (amd64, arm64) go to ghcr.io on pushes to
+# main (tag "main") and on version tags (v1.2.3 → 1.2.3, 1.2, latest).
 
 on:
   push:
@@ -14,8 +12,8 @@ on:
   pull_request:
 
 # A release is a merge to main and right after it a version tag on the same commit. Both runs share
-# a group; the tag run cancels the main run and sets the "main" tag as well, instead of both
-# building one after the other on the one runner. Pull requests: a new push cancels the older run.
+# a group; the tag run cancels the main run and sets the "main" tag as well. Pull requests: a new
+# push cancels the older run.
 concurrency:
   group: ci-${{ github.event_name == 'pull_request' && github.ref || github.sha }}
   cancel-in-progress: true
@@ -28,7 +26,7 @@ jobs:
   changes:
     # Only docs changed? Then tests and image are skipped; GitHub counts skipped required
     # checks as passed.
-    runs-on: [self-hosted, hessis]
+    runs-on: ubuntu-latest
     permissions:
       contents: read
     outputs:
@@ -43,20 +41,16 @@ jobs:
         run: |
           code=true
           if git cat-file -e "$BASE^{commit}" 2>/dev/null; then
-            git diff --name-only "$BASE" HEAD | grep -qvE '\.md$|^docs/|^LICENSE$' || code=false
+            git diff --name-only "$BASE" HEAD | grep -qvE '\.md$|^docs/|^LICENSE$|^\.github/FUNDING\.yml$' || code=false
           fi
           echo "code=$code" | tee -a "$GITHUB_OUTPUT"
 
   test:
     needs: changes
     if: needs.changes.outputs.code == 'true'
-    runs-on: [self-hosted, hessis]
-    # npm cache in a volume of the runner's Docker daemon. Outside the workspace: the container runs
-    # as root and the next checkout (as the runner user) would fail otherwise.
+    runs-on: ubuntu-latest
     container:
       image: node:26-alpine
-      volumes:
-        - threadflow-ci-npm:/root/.npm
     permissions:
       contents: read
     steps:
@@ -65,68 +59,27 @@ jobs:
       - run: npm run check
       - run: npm test
       - run: npm run build
-      # Hand the workspace back to the runner user (uid 1001)
-      - if: always()
-        run: chown -R 1001:1001 "$GITHUB_WORKSPACE"
 
   image:
     needs: [changes, test]
     if: needs.changes.outputs.code == 'true'
-    runs-on: [self-hosted, hessis]
+    runs-on: ubuntu-latest
     permissions:
       contents: read
       packages: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-      # Driver "docker": BuildKit in the runner's persistent daemon, so the npm cache mount in the
-      # Dockerfile survives between runs
+      - uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1 # v4
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4
-        with:
-          driver: docker
-      - id: release
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: |
-          echo "push=${{ github.event_name == 'push' }}" >> "$GITHUB_OUTPUT"
-          # a version tag on the current main also stands in for the main run it replaced
-          main=false
-          if [ "$GITHUB_REF_TYPE" = tag ]; then
-            head=$(curl -fsS -H "Authorization: Bearer $GH_TOKEN" "$GITHUB_API_URL/repos/$GITHUB_REPOSITORY/commits/main" -H "Accept: application/vnd.github.sha")
-            [ "$head" = "$GITHUB_SHA" ] && main=true
-          fi
-          echo "main=$main" | tee -a "$GITHUB_OUTPUT"
-      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4
-        if: steps.release.outputs.push == 'true'
-        with:
-          registry: ghcr.io
-          username: ${{ github.actor }}
-          password: ${{ secrets.GITHUB_TOKEN }}
-      - id: meta
-        uses: docker/metadata-action@dc802804100637a589fabce1cb79ff13a1411302 # v6
-        with:
-          images: ghcr.io/${{ github.repository }}
-          tags: |
-            type=ref,event=branch
-            type=semver,pattern={{version}}
-            type=semver,pattern={{major}}.{{minor}}
-            type=raw,value=latest,enable=${{ startsWith(github.ref, 'refs/tags/v') }}
-            type=raw,value=main,enable=${{ steps.release.outputs.main == 'true' }}
-      - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7
-        with:
-          context: .
-          platforms: linux/amd64
-          push: ${{ steps.release.outputs.push == 'true' }}
-          tags: ${{ steps.meta.outputs.tags }}
-          labels: ${{ steps.meta.outputs.labels }}
-          provenance: false
-          sbom: false
-      # Same build for the checks below, entirely from the local cache
+      # Build locally first so smoke test and Trivy scan gate the push
       - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7
         with:
           context: .
           platforms: linux/amd64
           load: true
           tags: threadflow:ci
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
           provenance: false
           sbom: false
       # Start test: does the server come up in the runtime image and serve the client?
@@ -160,13 +113,54 @@ jobs:
           ignore-unfixed: true
           format: table
           exit-code: "1"
+      - id: release
+        if: github.event_name == 'push'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          # a version tag on the current main also stands in for the main run it replaced
+          main=false
+          if [ "$GITHUB_REF_TYPE" = tag ]; then
+            head=$(curl -fsS -H "Authorization: Bearer $GH_TOKEN" "$GITHUB_API_URL/repos/$GITHUB_REPOSITORY/commits/main" -H "Accept: application/vnd.github.sha")
+            [ "$head" = "$GITHUB_SHA" ] && main=true
+          fi
+          echo "main=$main" | tee -a "$GITHUB_OUTPUT"
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4
+        if: github.event_name == 'push'
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - id: meta
+        if: github.event_name == 'push'
+        uses: docker/metadata-action@dc802804100637a589fabce1cb79ff13a1411302 # v6
+        with:
+          images: ghcr.io/${{ github.repository }}
+          tags: |
+            type=ref,event=branch
+            type=semver,pattern={{version}}
+            type=semver,pattern={{major}}.{{minor}}
+            type=raw,value=latest,enable=${{ startsWith(github.ref, 'refs/tags/v') }}
+            type=raw,value=main,enable=${{ steps.release.outputs.main == 'true' }}
+      - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7
+        if: github.event_name == 'push'
+        with:
+          context: .
+          platforms: linux/amd64,linux/arm64
+          push: true
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+          provenance: false
+          sbom: false
 
   dependabot-merge:
     # Merges Dependabot's patch and minor updates once all checks above pass. Major updates stay
     # open for a review by hand.
     needs: [test, image]
     if: github.event_name == 'pull_request' && github.actor == 'dependabot[bot]' && github.event.pull_request.user.login == 'dependabot[bot]'
-    runs-on: [self-hosted, hessis]
+    runs-on: ubuntu-latest
     permissions:
       contents: write
       pull-requests: write
@@ -184,18 +178,21 @@ jobs:
           || (steps.meta.outputs.package-ecosystem == 'docker'
             && steps.meta.outputs.update-type != 'version-update:semver-minor'
             && steps.meta.outputs.update-type != 'version-update:semver-major')
-        # REST instead of the gh CLI: the runner image does not include gh
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           PR_NUMBER: ${{ github.event.pull_request.number }}
         run: |
-          curl -fsS -X PUT -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/vnd.github+json"             "$GITHUB_API_URL/repos/$GITHUB_REPOSITORY/pulls/$PR_NUMBER/merge" -d '{"merge_method":"squash"}'
+          curl -fsS -X PUT \
+            -H "Authorization: Bearer $GH_TOKEN" \
+            -H "Accept: application/vnd.github+json" \
+            "$GITHUB_API_URL/repos/$GITHUB_REPOSITORY/pulls/$PR_NUMBER/merge" \
+            -d '{"merge_method":"squash"}'
 
   cleanup:
     # Remove older image versions (every push to main adds one)
     needs: image
     if: github.event_name == 'push'
-    runs-on: [self-hosted, hessis]
+    runs-on: ubuntu-latest
     permissions:
       packages: write
     steps:

@@ -1,7 +1,7 @@
 # syntax=docker/dockerfile:1
 
-# Web client: bundled with Vite
-FROM node:26-alpine AS build
+# Web client: bundled with Vite on the build host (static output is platform-independent)
+FROM --platform=$BUILDPLATFORM node:26-alpine AS build
 WORKDIR /src
 COPY package.json package-lock.json ./
 RUN --mount=type=cache,target=/root/.npm npm ci
@@ -10,13 +10,17 @@ COPY web web
 COPY src src
 RUN npm run build
 
+# Target-architecture node binary (kept separate from build so Vite runs natively)
+FROM node:26-alpine AS node
+
 # Server: runs the TypeScript sources directly, without dependencies
 # Only the node binary is taken over: npm, corepack and yarn stay out (scanners report their bundled packages)
 FROM alpine:3.24
-RUN apk add --no-cache libstdc++ libatomic \
+RUN apk upgrade --no-cache \
+ && apk add --no-cache libstdc++ libatomic \
  && addgroup -g 1000 node && adduser -u 1000 -G node -s /sbin/nologin -D node \
  && mkdir -p /data && chown node:node /data
-COPY --from=build /usr/local/bin/node /usr/local/bin/node
+COPY --from=node /usr/local/bin/node /usr/local/bin/node
 WORKDIR /app
 COPY package.json ./
 COPY src src
