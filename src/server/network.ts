@@ -65,7 +65,7 @@ export function decodeDataset(hexTlvs: string): Dataset {
   return out;
 }
 
-/** 16 hex digits as an IPv6 /64 prefix, e.g. fdfb:112:ac27:1::/64 */
+/** 16 hex digits as an IPv6 /64 prefix, e.g. fd00:db8:1234:1::/64 */
 export function prefix64(h: string): string {
   const groups = h.toLowerCase().match(/.{4}/g) ?? [];
   return groups.map((g) => g.replace(/^0+(?=.)/, "")).join(":") + "::/64";

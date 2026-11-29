@@ -138,6 +138,12 @@ async function post(url: string, init: RequestInit) {
   if (!res.ok) throw new Error(`${new URL(url).host}: HTTP ${res.status}`);
 }
 
+/** HTTP headers only allow ASCII; encode non-ASCII titles as RFC 2047 UTF-8 for ntfy */
+export function ntfyTitle(title: string): string {
+  const clean = title.replace(/[\r\n]+/g, " ").trim();
+  return /^[\x20-\x7e]*$/.test(clean) ? clean : `=?UTF-8?B?${Buffer.from(clean, "utf8").toString("base64")}?=`;
+}
+
 export function channelsFromEnv(env: Env): Channel[] {
   const out: Channel[] = [];
   const token = secret(env, "PUSHOVER_TOKEN");
@@ -160,7 +166,7 @@ export function channelsFromEnv(env: Env): Channel[] {
           method: "POST",
           body: message,
           headers: {
-            Title: encodeURIComponent(title),
+            Title: ntfyTitle(title),
             Priority: severity === "critical" ? "high" : severity === "resolved" ? "low" : "default",
             Tags: severity === "resolved" ? "white_check_mark" : "warning",
             ...(ntfyToken ? { Authorization: `Bearer ${ntfyToken}` } : {}),

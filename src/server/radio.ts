@@ -13,7 +13,7 @@ export interface RadioInfo {
   otbr: string;
   /** e.g. "SL-OPENTHREAD/3.1.1.0_GitHub-fb274efe6; EFR32; Aug  6 2026 09:27:02" */
   rcp: string;
-  /** USB name, e.g. "usb-Nabu_Casa_ZBT-2_1CDBD45CF904-if00" */
+  /** USB name, e.g. "usb-Nabu_Casa_ZBT-2_0123456789AB-if00" */
   radio: string;
 }
 
@@ -71,15 +71,17 @@ export function radioChannel(installed: string, stable?: string, beta?: string):
 export class RadioFirmware {
   private file: string;
   private log: (...a: unknown[]) => void;
+  private online: boolean;
   private releases: GithubRelease[] | undefined;
   private fetchedAt = 0;
   private busy = false;
   /** Called when releases were (re)loaded */
   onChange: () => void = () => {};
 
-  constructor(file: string, log: (...a: unknown[]) => void) {
+  constructor(file: string, log: (...a: unknown[]) => void, online = true) {
     this.file = file;
     this.log = log;
+    this.online = online;
   }
 
   /** What is known about the border router's software and radio; undefined without the info file */
@@ -95,7 +97,7 @@ export class RadioFirmware {
     const installed = rcpVersion(info.rcp ?? "");
     if (!model) return out;
     out.stick = model.name;
-    this.refresh();
+    if (this.online) this.refresh();
     if (!this.releases || !installed) return out;
     const { stable, beta } = rcpReleases(this.releases, model.asset);
     return { ...out, stable, beta, channel: radioChannel(installed, stable?.version, beta?.version) };
@@ -104,7 +106,7 @@ export class RadioFirmware {
   private refresh() {
     if (this.busy || Date.now() - this.fetchedAt < RELEASES_TTL) return;
     this.busy = true;
-    fetch(RELEASES, { headers: { Accept: "application/vnd.github+json" }, signal: AbortSignal.timeout(15_000) })
+    fetch(RELEASES, { headers: { Accept: "application/vnd.github+json", "User-Agent": "ThreadFlow" }, signal: AbortSignal.timeout(15_000) })
       .then(async (res) => {
         if (!res.ok) throw new Error(`GitHub: HTTP ${res.status}`);
         this.releases = (await res.json()) as GithubRelease[];

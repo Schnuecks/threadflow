@@ -54,6 +54,9 @@ test("remove_fabric needs the typed name and never touches the server's own fabr
   refused(() => plan({ action: "remove_fabric", nodeId: 30, fabricIndex: 0, confirm: "Plug" }, shared));
   // own fabric unknown: refuse rather than guess
   refused(() => plan({ action: "remove_fabric", nodeId: 16, fabricIndex: 1, confirm: "Lamp" }, lamp));
+  // Home Assistant display name is accepted alongside the Matter NodeLabel
+  assert.doesNotThrow(() => plan({ action: "remove_fabric", nodeId: 30, fabricIndex: 1, confirm: "Living Room Plug" }, shared, undefined, "Living Room Plug"));
+  refused(() => plan({ action: "remove_fabric", nodeId: 30, fabricIndex: 1, confirm: "Other Plug" }, shared, undefined, "Living Room Plug"));
 });
 
 test("open_window keeps the window between 3 and 15 minutes", () => {
@@ -103,7 +106,7 @@ test("parsed QR code: Bluetooth only unless the device also announces itself on 
 
 test("commissioning errors are sorted into what to do next", () => {
   assert.equal(commissionReason("1: Commission failed: Peer did not acknowledge our message (timed out after 55.3s)", "other"), "joined-unreachable");
-  assert.equal(commissionReason("connection_failed: Timeout connecting to ED:F5:84:02:65:A3"), "bluetooth-connect");
+  assert.equal(commissionReason("connection_failed: Timeout connecting to AA:BB:CC:DD:EE:FF"), "bluetooth-connect");
   assert.equal(
     commissionReason("discovery of node with discriminator 15 failed: No device could be commissioned (2 of 2 started attempt(s) failed, 2 discovered)", "other"),
     "attempts-failed",

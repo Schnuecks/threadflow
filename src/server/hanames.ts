@@ -133,11 +133,24 @@ export class HaNames {
     return new Promise((resolve, reject) => {
       const ws = new WebSocket(this.url);
       const results: unknown[] = [];
-      const timer = setTimeout(() => (ws.close(), reject(new Error("no answer within 20 s"))), 20_000);
-      const fail = (e: Error) => (clearTimeout(timer), ws.close(), reject(e));
+      let settled = false;
+      const timer = setTimeout(() => fail(new Error("no answer within 20 s")), 20_000);
+      const fail = (e: Error) => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        ws.close();
+        reject(e);
+      };
       ws.onerror = () => fail(new Error(`cannot connect to ${this.url}`));
+      ws.onclose = () => fail(new Error("connection closed"));
       ws.onmessage = (ev) => {
-        const m = JSON.parse(String(ev.data));
+        let m: any;
+        try {
+          m = JSON.parse(String(ev.data));
+        } catch {
+          return fail(new Error("invalid JSON from Home Assistant"));
+        }
         if (m.type === "auth_required") ws.send(JSON.stringify({ type: "auth", access_token: this.token }));
         else if (m.type === "auth_invalid") fail(new Error("the token was refused"));
         else if (m.type === "auth_ok") types.forEach((type, i) => ws.send(JSON.stringify({ id: i + 1, type })));
@@ -145,6 +158,7 @@ export class HaNames {
           if (!m.success) return fail(new Error(`${types[m.id - 1]}: ${m.error?.message ?? "failed"}`));
           results[m.id - 1] = m.result;
           if (results.filter((r) => r !== undefined).length === types.length) {
+            settled = true;
             clearTimeout(timer);
             ws.close();
             resolve(results);

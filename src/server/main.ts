@@ -42,13 +42,17 @@ const ingestSpectrum = () => {
   }
 };
 ingestSpectrum();
-setInterval(ingestSpectrum, 60_000);
+const spectrumTimer = setInterval(ingestSpectrum, 60_000);
 // Device names and rooms from Home Assistant, optional
 const haNames = HaNames.fromEnv(env, log);
-// Firmware updates from the Matter DCL (FIRMWARE_CHECK=false turns it off, FIRMWARE_BETA=false the test net)
+// Firmware updates from the Matter DCL (FIRMWARE_CHECK=false turns off online lookups, FIRMWARE_BETA=false the test net)
 const firmware = Firmware.fromEnv(env, log);
 // Border router software and radio firmware, from tools/otbr-info.sh on the host
-const radio = env.FIRMWARE_CHECK === "false" ? undefined : new RadioFirmware(env.OTBR_INFO_FILE || path.join(env.DATA_DIR ?? "/data", "otbr-info.json"), log);
+const radio = new RadioFirmware(
+  env.OTBR_INFO_FILE || path.join(env.DATA_DIR ?? "/data", "otbr-info.json"),
+  log,
+  env.FIRMWARE_CHECK !== "false",
+);
 const collector = new Collector({
   matterUrl: env.MATTER_SERVER_URL || undefined,
   otbrUrl: env.OTBR_URL || undefined,
@@ -112,9 +116,19 @@ function json(res: http.ServerResponse, status: number, data: unknown) {
   res.end(JSON.stringify(data, (_k, v) => (typeof v === "bigint" ? v.toString() : v)));
 }
 
+function safeDecode(s: string): string | undefined {
+  try {
+    return decodeURIComponent(s);
+  } catch {
+    return undefined;
+  }
+}
+
 function serveStatic(res: http.ServerResponse, urlPath: string) {
-  let file = path.join(WEB_DIR, path.normalize(decodeURIComponent(urlPath)).replace(/^(\.\.[/\\])+/, ""));
-  if (!file.startsWith(WEB_DIR)) return json(res, 404, { error: "not found" });
+  const decoded = safeDecode(urlPath);
+  if (decoded === undefined) return json(res, 400, { error: "invalid URL encoding" });
+  let file = path.join(WEB_DIR, path.normalize(decoded).replace(/^(\.\.[/\\])+/, ""));
+  if (file !== WEB_DIR && !file.startsWith(WEB_DIR + path.sep)) return json(res, 404, { error: "not found" });
   if (!fs.existsSync(file) || fs.statSync(file).isDirectory()) file = path.join(WEB_DIR, "index.html");
   if (!fs.existsSync(file)) {
     res.writeHead(404, { "Content-Type": "text/plain" });
@@ -142,6 +156,18 @@ function sameOrigin(req: http.IncomingMessage) {
   }
 }
 
+function canWrite(req: http.IncomingMessage, res: http.ServerResponse): boolean {
+  if (!collector.status.actions) {
+    json(res, 403, { error: "actions are disabled (READ_ONLY)" });
+    return false;
+  }
+  if (!sameOrigin(req)) {
+    json(res, 403, { error: "cross-origin request refused" });
+    return false;
+  }
+  return true;
+}
+
 function readJson(req: http.IncomingMessage, limit = 4096): Promise<any> {
   return new Promise((resolve, reject) => {
     let body = "";
@@ -165,8 +191,7 @@ function readJson(req: http.IncomingMessage, limit = 4096): Promise<any> {
 }
 
 async function postAction(req: http.IncomingMessage, res: http.ServerResponse) {
-  if (!collector.status.actions) return json(res, 403, { error: "actions are disabled (READ_ONLY)" });
-  if (!sameOrigin(req)) return json(res, 403, { error: "cross-origin request refused" });
+  if (!canWrite(req, res)) return;
   try {
     const body = await readJson(req);
     const request: ActionRequest = {
@@ -202,7 +227,7 @@ async function getNetwork(res: http.ServerResponse) {
 
 let lastRefresh = 0;
 async function postRefresh(req: http.IncomingMessage, res: http.ServerResponse) {
-  if (!sameOrigin(req)) return json(res, 403, { error: "cross-origin request refused" });
+  if (!canWrite(req, res)) return;
   // A fresh query sends diagnostics requests to every router; once a minute is plenty
   if (Date.now() - lastRefresh < 60_000) return json(res, 429, { error: "refreshed less than a minute ago" });
   lastRefresh = Date.now();
@@ -211,7 +236,7 @@ async function postRefresh(req: http.IncomingMessage, res: http.ServerResponse) 
 }
 
 async function postDismiss(req: http.IncomingMessage, res: http.ServerResponse) {
-  if (!sameOrigin(req)) return json(res, 403, { error: "cross-origin request refused" });
+  if (!canWrite(req, res)) return;
   try {
     const key = String((await readJson(req)).key ?? "");
     if (!key) return json(res, 400, { error: "which finding?" });
@@ -223,7 +248,7 @@ async function postDismiss(req: http.IncomingMessage, res: http.ServerResponse) 
 }
 
 async function postKnown(req: http.IncomingMessage, res: http.ServerResponse, id: string) {
-  if (!sameOrigin(req)) return json(res, 403, { error: "cross-origin request refused" });
+  if (!canWrite(req, res)) return;
   try {
     const body = req.method === "POST" ? await readJson(req) : {};
     const reason = String(body.reason ?? "").trim();
@@ -251,7 +276,7 @@ const HOUR = 3600_000;
 const clampHours = (v: string | null, def: number) => Math.min(14 * 24, Math.max(1, Number(v) || def));
 
 async function postMarker(req: http.IncomingMessage, res: http.ServerResponse) {
-  if (!sameOrigin(req)) return json(res, 403, { error: "cross-origin request refused" });
+  if (!canWrite(req, res)) return;
   try {
     const body = await readJson(req);
     const label = String(body.label ?? "").trim();
@@ -271,7 +296,7 @@ const server = http.createServer((req, res) => {
   if (url.pathname === "/api/markers" && req.method === "POST") return void postMarker(req, res);
   const delMarker = /^\/api\/markers\/(\d+)$/.exec(url.pathname);
   if (delMarker && req.method === "DELETE") {
-    if (!sameOrigin(req)) return json(res, 403, { error: "cross-origin request refused" });
+    if (!canWrite(req, res)) return;
     const ok = history.deleteMarker(Number(delMarker[1]));
     collector.emit("markers", history.markers(Date.now() - 14 * 24 * HOUR));
     return json(res, ok ? 200 : 404, { ok });
@@ -284,14 +309,20 @@ const server = http.createServer((req, res) => {
   if (url.pathname === "/api/dismiss" && (req.method === "POST" || req.method === "DELETE")) return void postDismiss(req, res);
   const replacement = /^\/api\/replacements\/([^/]+)$/.exec(url.pathname);
   if (replacement && req.method === "DELETE") {
-    if (!sameOrigin(req)) return json(res, 403, { error: "cross-origin request refused" });
-    if (!collector.undoReplacement(decodeURIComponent(replacement[1]))) return json(res, 404, { error: "no such replacement" });
+    if (!canWrite(req, res)) return;
+    const id = safeDecode(replacement[1]);
+    if (id === undefined) return json(res, 400, { error: "invalid URL encoding" });
+    if (!collector.undoReplacement(id)) return json(res, 404, { error: "no such replacement" });
     return json(res, 200, { ok: true });
   }
   const known = /^\/api\/known\/([^/]+)$/.exec(url.pathname);
-  if (known && (req.method === "POST" || req.method === "DELETE")) return void postKnown(req, res, decodeURIComponent(known[1]));
+  if (known && (req.method === "POST" || req.method === "DELETE")) {
+    const id = safeDecode(known[1]);
+    if (id === undefined) return json(res, 400, { error: "invalid URL encoding" });
+    return void postKnown(req, res, id);
+  }
   if (url.pathname === "/api/health/acknowledge" && (req.method === "POST" || req.method === "DELETE")) {
-    if (!sameOrigin(req)) return json(res, 403, { error: "cross-origin request refused" });
+    if (!canWrite(req, res)) return;
     const at = req.method === "POST" ? Date.now() : undefined;
     collector.acknowledge(at);
     // a marker, so the state before and after can be compared later
@@ -301,8 +332,10 @@ const server = http.createServer((req, res) => {
   if (req.method !== "GET") return json(res, 405, { error: "method not allowed" });
   const deviceHistory = /^\/api\/history\/device\/([^/]+)$/.exec(url.pathname);
   if (deviceHistory) {
+    const id = safeDecode(deviceHistory[1]);
+    if (id === undefined) return json(res, 400, { error: "invalid URL encoding" });
     const hours = clampHours(url.searchParams.get("hours"), 24);
-    return json(res, 200, history.deviceHistory(decodeURIComponent(deviceHistory[1]), Date.now() - hours * HOUR));
+    return json(res, 200, history.deviceHistory(id, Date.now() - hours * HOUR));
   }
   const compare = /^\/api\/compare\/(\d+)$/.exec(url.pathname);
   if (compare) {
@@ -362,8 +395,10 @@ server.listen(PORT, () => {
 
 for (const sig of ["SIGTERM", "SIGINT"] as const)
   process.on(sig, () => {
+    clearInterval(spectrumTimer);
     collector.stop();
     homeAssistant?.stop();
+    history.close();
     server.close();
     process.exit(0);
   });

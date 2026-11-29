@@ -81,7 +81,7 @@ export class Mqtt {
     sock.once(secure ? "secureConnect" : "connect", () => sock.write(connectPacket(this.o)));
     sock.on("data", (d) => {
       // CONNACK: 0x20 0x02 <flags> <return code>
-      if (!this.connected && d[0] === 0x20) {
+      if (!this.connected && d.length >= 4 && d[0] === 0x20) {
         if (d[3] !== 0) {
           this.o.log(`MQTT: broker refused the connection (code ${d[3]}${d[3] === 5 ? ", wrong user or password" : ""})`);
           sock.destroy();

@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import net from "node:net";
 import { connectPacket, encodeLength, Mqtt, publishPacket } from "../src/server/mqtt.ts";
-import { Notifier } from "../src/server/integrations.ts";
+import { Notifier, ntfyTitle } from "../src/server/integrations.ts";
 import type { Finding, HealthReport } from "../src/shared/graph.ts";
 
 test("MQTT remaining length", () => {
@@ -88,4 +88,12 @@ test("notifications: known problems stay quiet", () => {
   n.update(report([]), 0);
   assert.deepEqual(n.update(report([{ ...stuck, known: true }]), 1), []);
   assert.deepEqual(n.update(report([{ ...stuck, known: true }]), 2), []);
+});
+
+test("ntfy titles stay readable for ASCII and use RFC 2047 for non-ASCII", () => {
+  assert.equal(ntfyTitle("ThreadFlow: Living 2 is offline"), "ThreadFlow: Living 2 is offline");
+  assert.equal(ntfyTitle("Line 1\r\nLine 2"), "Line 1 Line 2");
+  const encoded = ntfyTitle("ThreadFlow: Funkstörung auf Küche");
+  assert.ok(encoded.startsWith("=?UTF-8?B?") && encoded.endsWith("?="));
+  assert.equal(Buffer.from(encoded.slice(10, -2), "base64").toString("utf8"), "ThreadFlow: Funkstörung auf Küche");
 });
