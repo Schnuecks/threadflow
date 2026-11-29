@@ -167,7 +167,7 @@ export function matterName(n: MatterNode): string {
 
 export function borderRouterName(b: BorderRouter): string {
   const host = String(b.hostname ?? "").replace(/\.local\.?$/, "");
-  // Host names like ot1ab188ed8a1a4c32 or gw2-d351631c3705 are generated, others were chosen by
+  // Host names like ot0123456789abcdef or gw2-0123456789ab are generated, others were chosen by
   // the user (an Apple device's name, for example)
   const generated = !host || /^[a-z]{0,4}\d?-?[0-9a-f]{12,16}$/i.test(host);
   if (!generated) return host;

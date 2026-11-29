@@ -62,8 +62,11 @@ export class Spectrum {
     if (size === this.offset) return 0;
     const fd = fs.openSync(this.file, "r");
     const buf = Buffer.alloc(Math.min(size - this.offset, 8 * 1024 * 1024));
-    fs.readSync(fd, buf, 0, buf.length, this.offset);
-    fs.closeSync(fd);
+    try {
+      fs.readSync(fd, buf, 0, buf.length, this.offset);
+    } finally {
+      fs.closeSync(fd);
+    }
     const text = buf.toString("utf8");
     // only complete lines; a half-written last line is read next time
     const end = text.lastIndexOf("\n") + 1;

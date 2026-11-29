@@ -58,7 +58,8 @@ const linkQuality = (l: GraphLink | L) => {
 };
 const qualityColor = (q?: number) => (q == null ? C.child : q >= 3 ? C.good : q === 2 ? C.fair : C.poor);
 const endId = (e: string | N) => (typeof e === "string" ? e : e.id);
-const esc = (s: unknown) => String(s ?? "").replace(/[&<>"]/g, (c) => `&#${c.charCodeAt(0)};`);
+const esc = (s: unknown) => String(s ?? "").replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
+const writable = () => status?.actions !== false;
 const isRouter = (n: GraphNode) => n.role === "router" || n.role === "leader";
 
 function nodeObject(n: N): THREE.Group {
@@ -708,6 +709,8 @@ function renderStatus() {
   const add = document.getElementById("add") as HTMLButtonElement;
   add.innerHTML = `${icons.plus}<span>${t.addDevice}</span>`;
   add.hidden = !s?.actions || !s.matterServer.connected;
+  const mark = document.getElementById("mark") as HTMLButtonElement;
+  mark.hidden = s?.actions === false;
   const chip = (label: string, ok: boolean, title: string) =>
     `<span class="chip ${ok ? "ok" : ""}" title="${esc(title)}">${esc(label)}</span>`;
   document.getElementById("sources")!.innerHTML = s
@@ -715,6 +718,7 @@ function renderStatus() {
       chip(t.borderRouter, s.borderRouter.connected, s.borderRouter.connected ? (s.borderRouter.url ?? "") : (s.borderRouter.error ?? t.notConnected))
     : "";
   renderEmpty();
+  renderPanel();
 }
 
 function renderEmpty() {
@@ -800,7 +804,7 @@ function renderPanel() {
     <div class="actions">
       <button class="btn" id="focus-btn">${icons.radar}${t.focus}</button>
       ${(n as any).fx != null ? `<button class="btn" id="unpin">${icons.pin}${t.unpin}</button>` : ""}
-      ${n.known ? "" : `<button class="btn" id="known-btn">${icons.flag}${t.knownMark}</button>`}
+      ${n.known || !writable() ? "" : `<button class="btn" id="known-btn">${icons.flag}${t.knownMark}</button>`}
       <button class="btn" id="whatif-btn" aria-pressed="${whatIf.has(n.id)}">${icons.alert}${whatIf.has(n.id) ? t.whatIfRestore : t.whatIfSimulate}</button>
     </div>
     ${replacesSection(n)}
@@ -1314,7 +1318,7 @@ function changesSection() {
           <span class="${m.auto ? "muted" : ""}">${esc(markerLabel(m))}</span>
           <span class="change-actions">
             <button class="btn small" data-compare="${m.id}">${t.compareBtn}</button>
-            ${m.auto ? "" : `<button class="close" data-unmark="${m.id}" title="${t.remove}" aria-label="${t.remove}">${icons.close}</button>`}
+            ${m.auto || !writable() ? "" : `<button class="close" data-unmark="${m.id}" title="${t.remove}" aria-label="${t.remove}">${icons.close}</button>`}
           </span></div>
         ${c ? comparisonView(c) : ""}
       </li>`;
@@ -1404,7 +1408,7 @@ async function openAbout() {
       <h2>Thread<b>Flow</b></h2>
       <p class="tagline">${t.tagline}</p>
       <dl>
-        <dt>${t.version}</dt><dd>${a ? link(repo ? `${repo}/commits/main` : "", `v${a.version}`) : "–"}</dd>
+        <dt>${t.version}</dt><dd>${a ? link(repo ? `${repo}/releases` : "", `v${a.version}`) : "–"}</dd>
         <dt>${t.source}</dt><dd>${repo ? link(repo, repo.replace(/^https:\/\//, "")) : "–"}</dd>
         <dt>${t.license}</dt><dd>${a ? link(repo ? `${repo}/blob/main/LICENSE` : "", a.license) : "–"}</dd>
         <dt>${t.matterServer}</dt><dd class="small">${esc(ms?.connected ? (ms.version ?? t.connected) : t.notConnected)}</dd>
@@ -1441,7 +1445,13 @@ function ring(score: number, size: number, stroke: number) {
 /** Release notes link, naming the site it leads to */
 const notesLink = (u: { notes?: string }) => {
   if (!u.notes || !/^https:\/\//.test(u.notes)) return "";
-  return ` · <a href="${esc(u.notes)}" target="_blank" rel="noopener noreferrer">${t.releaseNotes}</a> <span class="muted">(${esc(new URL(u.notes).host)})</span>`;
+  let host: string;
+  try {
+    host = new URL(u.notes).host;
+  } catch {
+    return "";
+  }
+  return ` · <a href="${esc(u.notes)}" target="_blank" rel="noopener noreferrer">${t.releaseNotes}</a> <span class="muted">(${esc(host)})</span>`;
 };
 
 /**
@@ -1488,7 +1498,11 @@ function radioSection(n: N) {
           ? `<span class="fw-new">${t.radioOlder}</span>`
           : "";
   const release = (v?: { version: string; url: string }) =>
-    v ? `${esc(v.version)}${installed === v.version ? ` <span class="muted">(${t.fwInstalled.toLowerCase()})</span>` : ""} · <a href="${esc(v.url)}" target="_blank" rel="noopener noreferrer">GitHub</a>` : "";
+    v
+      ? `${esc(v.version)}${installed === v.version ? ` <span class="muted">(${t.fwInstalled.toLowerCase()})</span>` : ""}${
+          /^https:\/\//.test(v.url) ? ` · <a href="${esc(v.url)}" target="_blank" rel="noopener noreferrer">GitHub</a>` : ""
+        }`
+      : "";
   return `
     <h3>${t.borderRouterSoftware}</h3>
     <dl>
@@ -1507,7 +1521,7 @@ function replacesSection(n: N) {
   return n.replaces
     .map(
       (r, i) => `<div class="note small"><b>${t.replacesTitle}:</b> ${esc(r.name)} · ${esc(date(r.at))}<br><span class="muted">${esc(t.replacesHow(r.how))}</span>${
-        i === 0 ? `<button class="btn small" data-undo-replacement="${esc(r.id)}">${t.replacesUndo}</button>` : ""
+        i === 0 && writable() ? `<button class="btn small" data-undo-replacement="${esc(r.id)}">${t.replacesUndo}</button>` : ""
       }</div>`,
     )
     .join("");
@@ -1517,7 +1531,10 @@ function bindReplaces(panel: HTMLElement) {
   panel.querySelectorAll<HTMLButtonElement>("[data-undo-replacement]").forEach((b) =>
     b.addEventListener("click", async () => {
       b.disabled = true;
-      const res = await fetch(`api/replacements/${encodeURIComponent(b.dataset.undoReplacement!)}`, { method: "DELETE" });
+      const res = await fetch(`api/replacements/${encodeURIComponent(b.dataset.undoReplacement!)}`, {
+        method: "DELETE",
+        headers: { "Content-Type": "application/json" },
+      });
       if (!res.ok) b.disabled = false;
       toast(res.ok ? t.replacesUndo : t.failed, res.ok);
     }),
@@ -1528,7 +1545,7 @@ function knownSection(n: N) {
   if (n.known)
     return `<div class="note known small"><b>${t.knownTitle}:</b> ${esc(n.known.reason)}${
       n.known.until ? ` · ${esc(t.knownUntil(new Date(n.known.until).toLocaleDateString(lang, { dateStyle: "medium" })))}` : ""
-    }<button class="btn small" id="known-clear">${t.knownClear}</button></div>`;
+    }${writable() ? `<button class="btn small" id="known-clear">${t.knownClear}</button>` : ""}</div>`;
   return `<form class="known-form" id="known-form" hidden>
     <p class="muted small">${t.knownHint}</p>
     <input name="reason" maxlength="80" value="${esc(t.knownDefault)}" aria-label="${t.knownReason}">
@@ -1594,10 +1611,10 @@ function findingCard(f: Finding, i: number) {
     ${chips ? `<div class="chips">${chips}${f.nodes.length > 12 ? `<span class="muted small">+${f.nodes.length - 12}</span>` : ""}</div>` : ""}
     <details ${f.severity === "critical" && !f.known ? "open" : ""}><summary>${t.whatToDo}</summary><ol>${a.steps(p).map((s) => `<li>${esc(s)}</li>`).join("")}</ol></details>
     <div class="actions" style="margin:0">
-      ${f.action?.type === "interview" ? `<button class="btn small primary" data-revive="${f.action.matterNodeId}">${icons.refresh}${t.reconnect}</button>` : ""}
-      ${f.action?.type === "remove_node" && status?.actions !== false ? `<button class="btn small danger" data-remove-node="${i}">${t.removeNode}</button>` : ""}
+      ${f.action?.type === "interview" && writable() ? `<button class="btn small primary" data-revive="${f.action.matterNodeId}">${icons.refresh}${t.reconnect}</button>` : ""}
+      ${f.action?.type === "remove_node" && writable() ? `<button class="btn small danger" data-remove-node="${i}">${t.removeNode}</button>` : ""}
       ${f.nodes.length ? `<button class="btn small" data-show="${i}">${icons.radar}${t.showInMesh}</button>` : ""}
-      ${f.key ? `<button class="btn small" data-dismiss="${i}">${f.dismissed ? t.noteRestore : t.noteDone}</button>` : ""}
+      ${f.key && writable() ? `<button class="btn small" data-dismiss="${i}">${f.dismissed ? t.noteRestore : t.noteDone}</button>` : ""}
       ${f.code === "single_point" || f.code === "single_border_router" ? `<button class="btn small" data-simulate="${esc(f.nodes[0] ?? "")}">${icons.alert}${t.whatIfSimulate}</button>` : ""}
     </div>
   </article>`;
@@ -1626,10 +1643,14 @@ function renderHealth(panel: HTMLElement) {
       </div>
       ${h.persistent ? "" : `<div class="note warn small">${t.notPersistent}</div>`}
       ${h.incomplete ? `<div class="note small">${t.healthIncomplete}</div>` : ""}
-      <div class="ack">
-        ${h.acknowledgedAt ? `<span class="muted small">${esc(t.acknowledgedSince(when(h.acknowledgedAt)))}</span><button class="btn small" id="unack">${t.unacknowledge}</button>` : `<span class="muted small">${t.acknowledgeHint}</span>`}
-        <button class="btn small primary" id="ack">${icons.flag}${t.acknowledge}</button>
-      </div>
+      ${
+        writable() || h.acknowledgedAt
+          ? `<div class="ack">
+        ${h.acknowledgedAt ? `<span class="muted small">${esc(t.acknowledgedSince(when(h.acknowledgedAt)))}</span>${writable() ? `<button class="btn small" id="unack">${t.unacknowledge}</button>` : ""}` : `<span class="muted small">${t.acknowledgeHint}</span>`}
+        ${writable() ? `<button class="btn small primary" id="ack">${icons.flag}${t.acknowledge}</button>` : ""}
+      </div>`
+          : ""
+      }
       <h3>${t.findings_} (${active.length})</h3>
       ${active.length ? active.map(([f, i]) => findingCard(f, i)).join("") : `<div class="note ok">${t.allGood}</div>`}
       ${known.length ? `<h3 style="margin-top:20px">${t.knownOrDone} (${known.length})</h3>${known.map(([f, i]) => findingCard(f, i)).join("")}` : ""}
@@ -1981,8 +2002,15 @@ function askCommission() {
     if (!value) return (info.innerHTML = "");
     // only ask the server once the code looks complete
     if (!/^MT:[0-9A-Z.\-]{19,}$/i.test(value) && !/^\d{11}$|^\d{21}$/.test(value.replace(/[\s-]/g, ""))) return (info.innerHTML = "");
-    const res = await fetch("api/parse-code", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ code: value }) });
-    const body = await res.json();
+    let res: Response;
+    let body: any;
+    try {
+      res = await fetch("api/parse-code", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ code: value }) });
+      body = await res.json().catch(() => ({ error: `HTTP ${res.status}` }));
+    } catch (e) {
+      if (mine !== seq) return;
+      return (info.innerHTML = `<div class="note err">${esc((e as Error).message)}</div>`);
+    }
     if (mine !== seq) return;
     if (!res.ok) return (info.innerHTML = `<div class="note err">${esc(t.reasons[body.reason] ?? body.error)}</div>`);
     parsed = body as ParsedCode;
@@ -2091,7 +2119,7 @@ async function commission(code: string, name: string) {
   let body: any;
   try {
     const res = await fetch("api/actions", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "commission", code, label: name }) });
-    body = await res.json();
+    body = await res.json().catch(() => ({ ok: false, error: `HTTP ${res.status}` }));
   } catch (e) {
     body = { ok: false, error: (e as Error).message };
   }

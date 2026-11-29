@@ -133,7 +133,12 @@ export function commissionReason(message: string, reason?: string): string {
 }
 
 /** `replaced`: the node is the old device of a recorded swap (only then can it be removed) */
-export function plan(req: ActionRequest, node: MatterNode | undefined, replaced?: { name: string }): { command: string; args: Record<string, unknown>; timeout: number; detail?: string } {
+export function plan(
+  req: ActionRequest,
+  node: MatterNode | undefined,
+  replaced?: { name: string },
+  displayName?: string,
+): { command: string; args: Record<string, unknown>; timeout: number; detail?: string } {
   if (!node) throw new ActionError("unknown Matter node", 404);
   const node_id = node.node_id;
   switch (req.action) {
@@ -167,7 +172,9 @@ export function plan(req: ActionRequest, node: MatterNode | undefined, replaced?
       // Without knowing our own index we cannot rule out cutting off the Matter server
       if (own === undefined) throw new ActionError("the Matter server's own fabric on this device is unknown; re-interview it first");
       if (index === own) throw new ActionError("the Matter server's own fabric cannot be removed here");
-      if (String(req.confirm ?? "").trim() !== matterName(node)) throw new ActionError("type the device name to confirm");
+      const confirm = String(req.confirm ?? "").trim();
+      const expected = new Set([matterName(node), ...(displayName?.trim() ? [displayName.trim()] : [])]);
+      if (!confirm || !expected.has(confirm)) throw new ActionError("type the device name to confirm");
       if (!node.available) throw new ActionError("the device is not reachable");
       return {
         command: "device_command",
@@ -326,13 +333,14 @@ export class Actions {
     if (req.action === "commission") return this.commission(req);
     const node = this.collector.node(req.nodeId);
     const replaced = this.collector.replacedNode(req.nodeId);
-    const step = plan(req, node, replaced);
+    const displayName = this.collector.graph.nodes.find((n) => n.matterNodeId === req.nodeId)?.name;
+    const step = plan(req, node, replaced, displayName);
     const record: ActionRecord = {
       id: ++this.seq,
       at: Date.now(),
       action: req.action,
       matterNodeId: req.nodeId,
-      nodeName: replaced?.name ?? matterName(node!),
+      nodeName: replaced?.name ?? displayName ?? matterName(node!),
       detail: step.detail,
       pending: true,
     };
