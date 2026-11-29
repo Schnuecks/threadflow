@@ -7,7 +7,7 @@
 <p align="center">
   <img src="https://img.shields.io/badge/Node.js-26-5FA04E?logo=nodedotjs&logoColor=white" alt="Node.js 26">
   <a href="https://github.com/Schnuecks/threadflow/pkgs/container/threadflow"><img src="https://img.shields.io/badge/Docker-ready-2496ED?logo=docker&logoColor=white" alt="Docker ready"></a>
-  <img src="https://img.shields.io/badge/platform-amd64-E4572E" alt="Platform amd64">
+  <img src="https://img.shields.io/badge/platform-amd64%20%7C%20arm64-E4572E" alt="Platform amd64 and arm64">
   <img src="https://img.shields.io/badge/Matter-matter.js%20server-8B7BFF" alt="Matter: matter.js server">
   <a href="https://github.com/Schnuecks/threadflow/actions/workflows/ci.yml"><img src="https://github.com/Schnuecks/threadflow/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-AGPL--3.0-4C9A2A" alt="License AGPL-3.0"></a>
@@ -78,10 +78,10 @@ Open `http://<host>:8080`. ThreadFlow looks for the Matter server on its usual a
 | `DIAG_REFRESH_SECONDS` | `300` | How often to query the Thread diagnostics over the radio (shifted at random by up to a tenth, at most 5 minutes) |
 | `PORT` | `8080` | Port of the web interface |
 | `DATA_DIR` | `/data` | Where the history for the diagnosis is kept (SQLite); mount a volume here |
-| `READ_ONLY` | `false` | `true` turns off all device actions |
+| `READ_ONLY` | `false` | `true` turns off all device actions and UI changes |
 | `THREADFLOW_LANG` | `en` | Language of Home Assistant entity names and notifications (`de`, `en`) |
 | `PUBLIC_URL` | – | Address of ThreadFlow, linked from the Home Assistant device page |
-| `FIRMWARE_CHECK` | `true` | Look up firmware updates in the Matter DCL (only vendor and product id are sent) |
+| `FIRMWARE_CHECK` | `true` | Look up firmware updates in the Matter DCL (only vendor and product id are sent) and, for Nabu Casa radios in `otbr-info.json`, on GitHub; local versions from `otbr-info.json` are still shown when `false` |
 | `FIRMWARE_BETA` | `true` | Also show betas from the DCL test net |
 | `OTBR_INFO_FILE` | `$DATA_DIR/otbr-info.json` | Versions written by `tools/otbr-info.sh` |
 | `AUTO_REVIVE` | `false` | `true` re-interviews devices whose Matter connection hangs (radio alive, Matter silent), at most once an hour each |
@@ -116,7 +116,7 @@ New warnings and critical findings are sent once they have lasted two minutes, a
 
 A Compose example is in [compose.example.yml](compose.example.yml).
 
-ThreadFlow has no login of its own. Run it in your home network or behind a reverse proxy with authentication, or set `READ_ONLY=true`.
+ThreadFlow has no login of its own. Run it in your home network or behind a reverse proxy with HTTPS and authentication, or set `READ_ONLY=true`. Behind a reverse proxy, forward the `Host` header, disable response buffering for `/api/events` (SSE), and allow at least a 5-minute timeout for `/api/actions` (adding devices).
 
 ## Spectrum (optional)
 
@@ -167,6 +167,6 @@ Copyright (C) 2026 Schnuecks
 
 ThreadFlow is free software under the [GNU Affero General Public License, version 3](LICENSE) (AGPL-3.0). You may use, modify and share it. If you distribute a modified version or offer it to others over a network, you must make the source code of your version available to them under the same license. The program is provided without any warranty.
 
-The client bundles [three.js](https://threejs.org) and [3d-force-graph](https://github.com/vasturiano/3d-force-graph) (MIT) and the Inter and JetBrains Mono fonts (SIL Open Font License). ThreadFlow serves them itself, so the page loads nothing from other servers.
+The client bundles [three.js](https://threejs.org) and [3d-force-graph](https://github.com/vasturiano/3d-force-graph) (MIT) and the Inter, Space Grotesk and JetBrains Mono fonts (SIL Open Font License). ThreadFlow serves them itself, so the page loads nothing from other servers.
 
 If ThreadFlow is useful to you, you can [buy me a coffee on Ko-fi](https://ko-fi.com/schnuecks).

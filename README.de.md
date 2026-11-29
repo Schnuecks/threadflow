@@ -7,7 +7,7 @@
 <p align="center">
   <img src="https://img.shields.io/badge/Node.js-26-5FA04E?logo=nodedotjs&logoColor=white" alt="Node.js 26">
   <a href="https://github.com/Schnuecks/threadflow/pkgs/container/threadflow"><img src="https://img.shields.io/badge/Docker-ready-2496ED?logo=docker&logoColor=white" alt="Docker ready"></a>
-  <img src="https://img.shields.io/badge/platform-amd64-E4572E" alt="Platform amd64">
+  <img src="https://img.shields.io/badge/platform-amd64%20%7C%20arm64-E4572E" alt="Platform amd64 und arm64">
   <img src="https://img.shields.io/badge/Matter-matter.js%20server-8B7BFF" alt="Matter: matter.js server">
   <a href="https://github.com/Schnuecks/threadflow/actions/workflows/ci.yml"><img src="https://github.com/Schnuecks/threadflow/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-AGPL--3.0-4C9A2A" alt="License AGPL-3.0"></a>
@@ -78,10 +78,10 @@ Dann `http://<host>:8080` öffnen. ThreadFlow sucht den Matter-Server unter den 
 | `DIAG_REFRESH_SECONDS` | `300` | Wie oft die Thread-Diagnose über Funk abgefragt wird (zufällig um bis zu ein Zehntel verschoben, höchstens 5 Minuten) |
 | `PORT` | `8080` | Port der Weboberfläche |
 | `DATA_DIR` | `/data` | Wo der Verlauf für die Diagnose liegt (SQLite); hier ein Volume einhängen |
-| `READ_ONLY` | `false` | `true` schaltet alle Geräte-Aktionen ab |
+| `READ_ONLY` | `false` | `true` schaltet alle Geräte-Aktionen und Änderungen in der Oberfläche ab |
 | `THREADFLOW_LANG` | `en` | Sprache der Entitätsnamen in Home Assistant und der Benachrichtigungen (`de`, `en`) |
 | `PUBLIC_URL` | – | Adresse von ThreadFlow, verlinkt auf der Geräteseite in Home Assistant |
-| `FIRMWARE_CHECK` | `true` | Firmware-Updates in der Matter-DCL nachschlagen (gesendet werden nur Hersteller- und Produkt-ID) |
+| `FIRMWARE_CHECK` | `true` | Firmware-Updates in der Matter-DCL (gesendet werden nur Hersteller- und Produkt-ID) und bei Nabu-Casa-Funksticks in `otbr-info.json` auf GitHub nachschlagen; lokale Versionen aus `otbr-info.json` werden auch bei `false` angezeigt |
 | `FIRMWARE_BETA` | `true` | Auch Betas aus dem Testnetz der DCL anzeigen |
 | `OTBR_INFO_FILE` | `$DATA_DIR/otbr-info.json` | Von `tools/otbr-info.sh` geschriebene Versionen |
 | `AUTO_REVIVE` | `false` | `true` verbindet Geräte, deren Matter-Verbindung hängt (Funk lebt, Matter schweigt), selbst neu – höchstens einmal pro Stunde je Gerät |
@@ -116,7 +116,7 @@ Neue Warnungen und kritische Befunde werden gemeldet, sobald sie zwei Minuten be
 
 Ein Compose-Beispiel steht in [compose.example.yml](compose.example.yml).
 
-ThreadFlow hat keine eigene Anmeldung. Betreibe es im Heimnetz oder hinter einem Reverse Proxy mit Anmeldung, oder setze `READ_ONLY=true`.
+ThreadFlow hat keine eigene Anmeldung. Betreibe es im Heimnetz oder hinter einem Reverse Proxy mit HTTPS und Anmeldung, oder setze `READ_ONLY=true`. Hinter einem Reverse Proxy sollte der `Host`-Header weitergereicht, das Buffering für `/api/events` (SSE) abgeschaltet und das Timeout für `/api/actions` (Geräte koppeln) auf mindestens 5 Minuten gestellt sein.
 
 ## Spektrum (optional)
 
@@ -167,6 +167,6 @@ Copyright (C) 2026 Schnuecks
 
 ThreadFlow ist freie Software unter der [GNU Affero General Public License, Version 3](LICENSE) (AGPL-3.0). Du darfst es nutzen, verändern und weitergeben. Wenn du eine veränderte Fassung weitergibst oder anderen über ein Netzwerk anbietest, musst du ihnen den Quellcode deiner Fassung unter derselben Lizenz zugänglich machen. Das Programm kommt ohne jede Gewährleistung.
 
-Der Client enthält [three.js](https://threejs.org) und [3d-force-graph](https://github.com/vasturiano/3d-force-graph) (MIT) sowie die Schriften Inter und JetBrains Mono (SIL Open Font License). ThreadFlow liefert sie selbst aus, die Seite lädt also nichts von fremden Servern.
+Der Client enthält [three.js](https://threejs.org) und [3d-force-graph](https://github.com/vasturiano/3d-force-graph) (MIT) sowie die Schriften Inter, Space Grotesk und JetBrains Mono (SIL Open Font License). ThreadFlow liefert sie selbst aus, die Seite lädt also nichts von fremden Servern.
 
 Wenn dir ThreadFlow hilft, kannst du mir [auf Ko-fi einen Kaffee ausgeben](https://ko-fi.com/schnuecks).
