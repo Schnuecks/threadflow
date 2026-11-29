@@ -1,6 +1,6 @@
 {
   "name": "threadflow",
-  "version": "0.1.0",
+  "version": "1.0.0",
   "description": "3D view and management of Thread networks, on top of the Matter server and the OpenThread border router",
   "license": "AGPL-3.0-only",
   "private": true,
