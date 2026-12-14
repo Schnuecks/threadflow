@@ -15,7 +15,7 @@ FROM node:26-alpine AS node
 
 # Server: runs the TypeScript sources directly, without dependencies
 # Only the node binary is taken over: npm, corepack and yarn stay out (scanners report their bundled packages)
-FROM alpine:3.24
+FROM alpine:3.25
 RUN apk upgrade --no-cache \
  && apk add --no-cache libstdc++ libatomic \
  && addgroup -g 1000 node && adduser -u 1000 -G node -s /sbin/nologin -D node \
