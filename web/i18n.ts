@@ -41,6 +41,12 @@ const en = {
   in: "in",
   out: "out",
   fer: "frame errors",
+  sniffer: "Sniffer",
+  snifferTitle: (channel: number | undefined, frames: number, dropped: number | undefined) =>
+    `Channel ${channel ?? "–"} · ${frames} frames${dropped ? ` · ${dropped} dropped` : ""}`,
+  polls: "Data requests",
+  pollsPerMinute: (n: number) => `${n < 10 ? n.toFixed(1) : Math.round(n)}/min (sniffer)`,
+  sniffedLink: (frames: number, repeated: number) => `sniffer: ${frames} frames, ${repeated} % repeated`,
   roles: {
     leader: "Leader",
     router: "Router",
@@ -353,6 +359,12 @@ const de: typeof en = {
   in: "ein",
   out: "aus",
   fer: "Fehlerrate",
+  sniffer: "Sniffer",
+  snifferTitle: (channel: number | undefined, frames: number, dropped: number | undefined) =>
+    `Kanal ${channel ?? "–"} · ${frames} Pakete${dropped ? ` · ${dropped} verloren` : ""}`,
+  polls: "Datenabfragen",
+  pollsPerMinute: (n: number) => `${n < 10 ? n.toFixed(1).replace(".", ",") : Math.round(n)}/min (Sniffer)`,
+  sniffedLink: (frames: number, repeated: number) => `Sniffer: ${frames} Pakete, ${repeated} % wiederholt`,
   roles: {
     leader: "Leader",
     router: "Router",

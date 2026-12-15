@@ -676,7 +676,7 @@ function update(next: Graph) {
       const v = byKey.get(`${endId(l.source)}|${endId(l.target)}`);
       // only the measurements: source and target are resolved node objects in the simulation and
       // must not be replaced by the ids from the server
-      if (v) Object.assign(l, { lqIn: v.lqIn, lqOut: v.lqOut, rssi: v.rssi, frameErrorRate: v.frameErrorRate, traffic: linkTraffic(v) });
+      if (v) Object.assign(l, { lqIn: v.lqIn, lqOut: v.lqOut, rssi: v.rssi, frameErrorRate: v.frameErrorRate, sniffed: v.sniffed, traffic: linkTraffic(v) });
     }
     // Particles only get rebuilt when the flow of some link changes its level (every few minutes)
     if (flowSignature() !== flowBefore) fg.linkDirectionalParticles(fg.linkDirectionalParticles());
@@ -715,7 +715,10 @@ function renderStatus() {
     `<span class="chip ${ok ? "ok" : ""}" title="${esc(title)}">${esc(label)}</span>`;
   document.getElementById("sources")!.innerHTML = s
     ? chip(t.matterServer, s.matterServer.connected, s.matterServer.connected ? `${s.matterServer.url} · ${s.matterServer.version ?? ""}` : (s.matterServer.error ?? t.notConnected)) +
-      chip(t.borderRouter, s.borderRouter.connected, s.borderRouter.connected ? (s.borderRouter.url ?? "") : (s.borderRouter.error ?? t.notConnected))
+      chip(t.borderRouter, s.borderRouter.connected, s.borderRouter.connected ? (s.borderRouter.url ?? "") : (s.borderRouter.error ?? t.notConnected)) +
+      (s.sniffer
+        ? chip(t.sniffer, s.sniffer.connected, s.sniffer.connected ? t.snifferTitle(s.sniffer.channel, s.sniffer.frames, s.sniffer.dropped) : (s.sniffer.error ?? t.notConnected))
+        : "")
     : "";
   renderEmpty();
   renderPanel();
@@ -799,6 +802,7 @@ function renderPanel() {
       ${row(t.extAddress, n.extAddress, "mono")}
       ${row(t.rloc16, n.rloc16 != null ? `0x${n.rloc16.toString(16).padStart(4, "0")}` : "", "mono")}
       ${row(t.traffic, n.traffic != null ? t.perMinute(n.traffic) : "")}
+      ${row(t.polls, n.polls != null ? t.pollsPerMinute(n.polls) : "")}
       ${row(t.hiddenChildren, n.hiddenChildren || "")}
     </dl>
     <div class="actions">
@@ -821,6 +825,7 @@ function renderPanel() {
           qin != null || qout != null ? `${t.in} ${qin ?? "–"} / ${t.out} ${qout ?? "–"}` : "",
           l.rssi != null ? `${l.rssi} dBm` : "",
           l.frameErrorRate ? `${Math.round(l.frameErrorRate * 100)} % ${t.fer}` : "",
+          l.sniffed?.frames ? t.sniffedLink(l.sniffed.frames, Math.round((l.sniffed.retries / l.sniffed.frames) * 100)) : "",
         ].filter(Boolean);
         return `<li class="link" data-id="${esc(other)}"><span class="name"><span class="dot" style="background:${l.type === "child" ? C.child : qualityColor(q)}"></span>${esc(nodesById.get(other)?.name ?? other)}</span><span class="val small">${bars(l.rssi, q)}${esc(parts.join(" · "))}${linkSpark(n.id, other)}</span></li>`;
       })

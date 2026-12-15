@@ -1,0 +1,13 @@
+/* Console and shell on the chip's built-in USB Serial/JTAG port, for boards
+ * that are plugged in through the native USB connector instead of a UART bridge.
+ */
+/ {
+	chosen {
+		zephyr,console = &usb_serial;
+		zephyr,shell-uart = &usb_serial;
+	};
+};
+
+&usb_serial {
+	status = "okay";
+};

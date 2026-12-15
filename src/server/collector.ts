@@ -15,6 +15,7 @@ import { otbrActiveDataset, otbrNode, otbrPending, type OtbrNode, type PendingCh
 import { commissionChecks, meshSnapshot } from "./commissioning.ts";
 import { updatesFor, type Firmware } from "./firmware.ts";
 import type { RadioFirmware } from "./radio.ts";
+import { attachSniffed, type Sniffer } from "./sniffer.ts";
 import { buildGraph, isThreadNode, trafficRate, type BorderRouter, type DiagNetwork, type MatterNode, type TopologyInput, type TrafficSample } from "./topology.ts";
 
 export interface CollectorOptions {
@@ -36,6 +37,8 @@ export interface CollectorOptions {
   firmware?: Firmware;
   /** Software and radio firmware of the own OpenThread border router */
   radio?: RadioFirmware;
+  /** USB radio listening to the network's channel, if one is configured */
+  sniffer?: Sniffer;
   /** Names people gave their devices elsewhere (Home Assistant), by Matter node id */
   deviceName?: (matterNodeId: number) => { name: string; area?: string } | undefined;
   /** Home Assistant entity id → Matter node, to recognise swaps; undefined while unknown */
@@ -101,6 +104,10 @@ export class Collector {
   constructor(opts: CollectorOptions) {
     this.opts = opts;
     this.status = { matterServer: { connected: false }, borderRouter: { connected: false }, actions: opts.actions };
+    if (opts.sniffer) {
+      this.status.sniffer = opts.sniffer.radio.status;
+      opts.sniffer.radio.onStatus = (sniffer) => this.setStatus({ sniffer });
+    }
   }
 
   private serverStatus(client: MatterClient): SourceStatus["matterServer"] {
@@ -241,6 +248,7 @@ export class Collector {
       this.opts.history.rememberMatterIds(this.graph);
       this.rememberRouters();
       this.addTraffic();
+      if (this.opts.sniffer) attachSniffed(this.graph, this.opts.sniffer.stats.snapshot(), this.opts.sniffer.children.matches());
       this.addFirmware();
       const radio = this.opts.radio?.status();
       const own = this.otbr?.extAddress?.toUpperCase();
@@ -467,6 +475,16 @@ export class Collector {
     throw new Error(this.opts.matterUrl ? lastError : `no Matter server found (tried ${candidates.join(", ")})`);
   }
 
+  /** A report from an end device: tells the sniffer which of its parent's children just sent */
+  private reportToSniffer(nodeId: number) {
+    if (!this.opts.sniffer) return;
+    const node = this.graph.nodes.find((n) => n.matterNodeId === nodeId);
+    if (!node || node.rloc16 != null) return;
+    const link = this.graph.links.find((l) => l.type === "child" && String(l.target) === node.id);
+    const parent = link && this.graph.nodes.find((n) => n.id === String(link.source));
+    if (parent?.rloc16 != null) this.opts.sniffer.children.report(node.id, parent.rloc16, Date.now());
+  }
+
   private onEvent(event: string, data: any) {
     switch (event) {
       case "node_added":
@@ -481,6 +499,7 @@ export class Collector {
         const node = this.nodes.get(nodeId);
         if (!node) return;
         node.attributes[path] = value;
+        this.reportToSniffer(nodeId);
         // Only changes that affect the graph trigger a rebuild
         if (!path.startsWith("0/53/") && !path.startsWith("0/40/")) return;
         break;
@@ -514,6 +533,7 @@ export class Collector {
         } catch {
           // keep the last one
         }
+        this.opts.sniffer?.follow(this.dataset?.channel, this.dataset?.panId);
         try {
           const pending = await otbrPending(url, 3_000);
           // the server counts the delay down; keep the first deadline instead of moving it every poll

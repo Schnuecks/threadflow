@@ -38,6 +38,8 @@ export interface GraphNode {
   replaces?: ReplacementInfo[];
   /** Unicast packets per minute (sent + received) between the last two diagnostics, routers only */
   traffic?: number;
+  /** Data requests per minute the sniffer heard from this end device (how often it wakes up to poll its parent) */
+  polls?: number;
   /** End devices attached to this router that no other node accounts for */
   hiddenChildren?: number;
   /** From the Matter device itself */
@@ -88,6 +90,8 @@ export interface GraphLink {
   rssi?: number;
   /** Highest frame error rate (0–1) any side reported */
   frameErrorRate?: number;
+  /** What the sniffer heard on this link, if one is connected */
+  sniffed?: SniffedTraffic;
 }
 
 export interface ThreadNetwork {
@@ -245,6 +249,34 @@ export interface SourceStatus {
   borderRouter: { url?: string; connected: boolean; error?: string };
   /** false when the server runs with READ_ONLY=true */
   actions: boolean;
+  /** Sniffer radio, only when one is configured */
+  sniffer?: SnifferStatus;
+}
+
+/** A USB radio that listens to the network's channel (SNIFFER_DEVICE) */
+export interface SnifferStatus {
+  device: string;
+  connected: boolean;
+  channel?: number;
+  error?: string;
+  /** Frames received since the start */
+  frames: number;
+  /** Frames the firmware could not pass on in time, since it booted */
+  dropped?: number;
+}
+
+/** Traffic the sniffer heard on a link, both directions together, over the last minutes */
+export interface SniffedTraffic {
+  /** Minutes the counts cover */
+  minutes: number;
+  frames: number;
+  /** Unicast frames that asked for an acknowledgement, and how many of them the sniffer saw acknowledged */
+  ackRequested: number;
+  acked: number;
+  /** Frames sent again because no acknowledgement came */
+  retries: number;
+  /** Average signal strength at the sniffer (dBm), not at the receiver */
+  rssi?: number;
 }
 
 export type Severity = "critical" | "warning" | "info";

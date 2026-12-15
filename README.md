@@ -84,6 +84,7 @@ Open `http://<host>:8080`. ThreadFlow looks for the Matter server on its usual a
 | `FIRMWARE_CHECK` | `true` | Look up firmware updates in the Matter DCL (only vendor and product id are sent) and, for Nabu Casa radios in `otbr-info.json`, on GitHub; local versions from `otbr-info.json` are still shown when `false` |
 | `FIRMWARE_BETA` | `true` | Also show betas from the DCL test net |
 | `OTBR_INFO_FILE` | `$DATA_DIR/otbr-info.json` | Versions written by `tools/otbr-info.sh` |
+| `SNIFFER_DEVICE` | – | Serial port of a sniffer radio, see [Sniffer](#sniffer-optional) |
 | `AUTO_REVIVE` | `false` | `true` re-interviews devices whose Matter connection hangs (radio alive, Matter silent), at most once an hour each |
 
 ### Home Assistant
@@ -141,6 +142,39 @@ For your own OpenThread border router, ThreadFlow can show the border router sof
 ```
 0 */6 * * * /path/to/otbr-info.sh /path/to/threadflow-data/otbr-info.json
 ```
+
+## Sniffer (optional)
+
+The Thread diagnostics only count packets per device. With a sniffer, ThreadFlow hears the frames themselves and shows, per link, how many frames had to be sent again because no acknowledgement came, and for battery devices how often they wake up to ask their parent for data. Other networks on the same channel are counted as well.
+
+The sniffer is an ESP32-C5, ESP32-C6 or ESP32-H2 board plugged into the machine that runs ThreadFlow. It only listens; ThreadFlow tunes it to your network's channel. It reads the frame headers, which are not encrypted, so it never needs your network key. Signal strength is measured where the sniffer stands, not at the receiver, and it only hears what reaches it: put it somewhere central.
+
+1. Download `threadflow-sniffer-<chip>.bin` from the [latest release](https://github.com/Schnuecks/threadflow/releases/latest) and flash it at offset `0x0`, e.g. with esptool:
+
+   ```sh
+   esptool write-flash 0x0 threadflow-sniffer-esp32c5.bin
+   ```
+
+   The firmware talks over the chip's built-in USB port. On boards with two USB connectors, use the one labelled USB, not UART.
+
+2. Pass the port into the container and name it in `SNIFFER_DEVICE`. Docker cannot take the stable names from `/dev/serial/by-id/` directly, because they contain colons. Either use the current name (it can change after a reboot or replugging):
+
+   ```sh
+   ls -l /dev/serial/by-id/    # e.g. usb-Espressif_USB_JTAG_serial_debug_unit_…-if00 -> ../../ttyACM1
+   docker run … --device /dev/ttyACM1:/dev/sniffer --group-add dialout -e SNIFFER_DEVICE=/dev/sniffer ghcr.io/schnuecks/threadflow:latest
+   ```
+
+   or give it a stable name of your own with a udev rule (`/etc/udev/rules.d/99-threadflow-sniffer.rules`, the serial number is in the `by-id` name):
+
+   ```
+   SUBSYSTEM=="tty", ATTRS{idVendor}=="303a", ATTRS{serial}=="XX:XX:XX:XX:XX:XX", SYMLINK+="threadflow-sniffer"
+   ```
+
+   and pass `--device /dev/threadflow-sniffer:/dev/sniffer`. If serial ports on your host belong to a group other than `dialout`, use its number in `--group-add` (`stat -c %g /dev/ttyACM1`).
+
+Battery devices do not tell Matter their radio address. ThreadFlow learns it from the sniffer: when a device's report reaches the Matter server, the device has just sent to its parent. After a few reports the data requests appear on the device.
+
+The firmware is Zephyr's IEEE 802.15.4 sniffer sample, built by `firmware/sniffer/build.sh`.
 
 ## How it works
 

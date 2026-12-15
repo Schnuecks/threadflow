@@ -1,0 +1,41 @@
+name: Sniffer firmware
+
+# Builds the sniffer firmware (Zephyr's IEEE 802.15.4 sniffer for ESP32-C5, C6 and H2) when it
+# changes, and attaches the images to every published release.
+
+on:
+  pull_request:
+    paths:
+      - "firmware/sniffer/**"
+      - ".github/workflows/sniffer-firmware.yml"
+  release:
+    types: [published]
+  workflow_dispatch:
+
+concurrency:
+  group: sniffer-firmware-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - name: Build
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q --no-install-recommends cmake python3-venv xz-utils
+          sh firmware/sniffer/build.sh "$RUNNER_TEMP/zephyr" "$RUNNER_TEMP/out"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: sniffer-firmware
+          path: ${{ runner.temp }}/out/*
+          if-no-files-found: error
+      - name: Attach to the release
+        if: github.event_name == 'release'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.event.release.tag_name }}
+        run: gh release upload "$TAG" "$RUNNER_TEMP"/out/* --clobber

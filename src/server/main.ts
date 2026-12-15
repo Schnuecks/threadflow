@@ -14,6 +14,7 @@ import type { HealthReport } from "../shared/graph.ts";
 import { ActionError, Actions, type ActionRequest } from "./actions.ts";
 import { buildNetwork, decodeDataset } from "./network.ts";
 import { otbrActiveDataset } from "./otbr.ts";
+import { Sniffer } from "./sniffer.ts";
 
 const env = process.env;
 const PORT = Number(env.PORT ?? 8080);
@@ -53,6 +54,8 @@ const radio = new RadioFirmware(
   log,
   env.FIRMWARE_CHECK !== "false",
 );
+// USB sniffer radio on the network's channel (optional)
+const sniffer = env.SNIFFER_DEVICE ? new Sniffer(env.SNIFFER_DEVICE, log) : undefined;
 const collector = new Collector({
   matterUrl: env.MATTER_SERVER_URL || undefined,
   otbrUrl: env.OTBR_URL || undefined,
@@ -63,6 +66,7 @@ const collector = new Collector({
   spectrum: (allowed, current) => spectrum.summary(Date.now() - 24 * 3600_000, allowed, current),
   firmware,
   radio,
+  sniffer,
   deviceName: haNames ? (id) => haNames.get(id, collector.serverInfo?.compressed_fabric_id) : undefined,
   entityNodes: haNames ? () => haNames.entityNodes(collector.serverInfo?.compressed_fabric_id) : undefined,
   log,
@@ -362,6 +366,8 @@ const server = http.createServer((req, res) => {
       const ds = collector.network?.dataset;
       return json(res, 200, { ...spectrum.summary(Date.now() - clampHours(url.searchParams.get("hours"), 24) * HOUR, ds?.channelMask, ds?.channel), available: spectrum.available });
     }
+    case "/api/sniffer":
+      return json(res, 200, sniffer ? { status: sniffer.radio.status, ...sniffer.stats.snapshot(), children: sniffer.children.summary() } : null);
     case "/api/markers":
       return json(res, 200, history.markers(Date.now() - clampHours(url.searchParams.get("hours"), 14 * 24) * HOUR));
     case "/api/health":
@@ -391,11 +397,16 @@ const server = http.createServer((req, res) => {
 server.listen(PORT, () => {
   log(`ThreadFlow listening on :${PORT}`);
   collector.start();
+  sniffer?.start();
 });
+// sniffed traffic changes all the time; the graph takes it over twice a minute
+const snifferTimer = sniffer ? setInterval(() => collector.rebuild(), 30_000) : undefined;
 
 for (const sig of ["SIGTERM", "SIGINT"] as const)
   process.on(sig, () => {
     clearInterval(spectrumTimer);
+    clearInterval(snifferTimer);
+    sniffer?.stop();
     collector.stop();
     homeAssistant?.stop();
     history.close();
