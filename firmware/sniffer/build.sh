@@ -41,8 +41,8 @@ git -C zephyr checkout -q FETCH_HEAD
 west config manifest.project-filter -- '-.*,+hal_espressif,+mbedtls'
 west update --narrow -o=--depth=1
 pip install -q -r zephyr/scripts/requirements-base.txt
-# radio libraries of the three chips only
-west blobs fetch hal_espressif --allow-regex 'lib/esp32(c5|c6|h2)/'
+# all of them: the radio driver checks every blob of the module at build time
+west blobs fetch hal_espressif
 
 SDK="$WORK/zephyr-sdk-$SDK_VERSION"
 if [ ! -x "$SDK/gnu/riscv64-zephyr-elf/bin/riscv64-zephyr-elf-gcc" ]; then
