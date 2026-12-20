@@ -14,12 +14,15 @@ import type { HealthReport } from "../shared/graph.ts";
 import { ActionError, Actions, type ActionRequest } from "./actions.ts";
 import { buildNetwork, decodeDataset } from "./network.ts";
 import { otbrActiveDataset } from "./otbr.ts";
+import { applyAddonOptions } from "./addon.ts";
 
 const env = process.env;
+const log = (...args: unknown[]) => console.log(new Date().toISOString(), ...args);
+// As a Home Assistant add-on, the options from the add-on page fill in the environment
+applyAddonOptions(env, log);
+
 const PORT = Number(env.PORT ?? 8080);
 const WEB_DIR = path.resolve(env.WEB_DIR ?? path.join(import.meta.dirname, "../../dist/web"));
-
-const log = (...args: unknown[]) => console.log(new Date().toISOString(), ...args);
 
 // Version, repository and license for "About", straight from package.json
 const pkg = JSON.parse(fs.readFileSync(path.join(import.meta.dirname, "../../package.json"), "utf8"));

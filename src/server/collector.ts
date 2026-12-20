@@ -501,6 +501,9 @@ export class Collector {
             .flatMap((b: any) => (b.addresses ?? []).filter((a: string) => /^\d+\.\d+\.\d+\.\d+$/.test(a)))
             .map((a: string) => `http://${a}:${OTBR_PORT}`),
           `http://localhost:${OTBR_PORT}`,
+          // Home Assistant add-ons (OpenThread border router, Silicon Labs multiprotocol)
+          `http://core-openthread-border-router:${OTBR_PORT}`,
+          `http://core-silabs-multiprotocol:${OTBR_PORT}`,
           `http://host.docker.internal:${OTBR_PORT}`,
         ];
     for (const url of candidates) {

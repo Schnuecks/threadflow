@@ -73,16 +73,24 @@ export class HaNames {
   /** Called when names or areas changed */
   onChange: () => void = () => {};
 
+  /** `url` is the WebSocket address itself, see wsUrl() */
   constructor(url: string, token: string, log: (...a: unknown[]) => void) {
-    const u = new URL(url);
-    u.protocol = u.protocol === "https:" ? "wss:" : "ws:";
-    u.pathname = u.pathname.replace(/\/$/, "") + "/api/websocket";
-    this.url = u.toString();
+    this.url = url;
     this.token = token;
     this.log = log;
   }
 
+  /** WebSocket API of a Home Assistant base URL such as http://192.168.1.10:8123 */
+  static wsUrl(url: string) {
+    const u = new URL(url);
+    u.protocol = u.protocol === "https:" ? "wss:" : "ws:";
+    u.pathname = u.pathname.replace(/\/$/, "") + "/api/websocket";
+    return u.toString();
+  }
+
   static fromEnv(env: Env, log: (...a: unknown[]) => void) {
+    // As an add-on without HA_URL: through the Supervisor's proxy, which has its own path
+    if (!env.HA_URL && env.SUPERVISOR_TOKEN) return new HaNames("ws://supervisor/core/websocket", env.SUPERVISOR_TOKEN, log);
     let token = env.HA_TOKEN;
     if (env.HA_TOKEN_FILE)
       try {
@@ -90,7 +98,7 @@ export class HaNames {
       } catch (e) {
         log(`Home Assistant names: ${(e as Error).message}`);
       }
-    return env.HA_URL && token ? new HaNames(env.HA_URL, token, log) : undefined;
+    return env.HA_URL && token ? new HaNames(HaNames.wsUrl(env.HA_URL), token, log) : undefined;
   }
 
   start() {
