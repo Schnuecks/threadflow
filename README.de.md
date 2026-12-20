@@ -7,6 +7,7 @@
 <p align="center">
   <img src="https://img.shields.io/badge/Node.js-26-5FA04E?logo=nodedotjs&logoColor=white" alt="Node.js 26">
   <a href="https://github.com/Schnuecks/threadflow/pkgs/container/threadflow"><img src="https://img.shields.io/badge/Docker-ready-2496ED?logo=docker&logoColor=white" alt="Docker ready"></a>
+  <a href="https://github.com/Schnuecks/ha-threadflow"><img src="https://img.shields.io/badge/Home%20Assistant-app-18BCF2?logo=homeassistant&logoColor=white" alt="Home Assistant app"></a>
   <img src="https://img.shields.io/badge/platform-amd64%20%7C%20arm64-E4572E" alt="Platform amd64 und arm64">
   <img src="https://img.shields.io/badge/Matter-matter.js%20server-8B7BFF" alt="Matter: matter.js server">
   <a href="https://github.com/Schnuecks/threadflow/actions/workflows/ci.yml"><img src="https://github.com/Schnuecks/threadflow/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
@@ -66,6 +67,8 @@
 ## Schnellstart
 
 **Home Assistant OS:** ThreadFlow als App installieren. In Home Assistant unter **Einstellungen → Apps** den App Store öffnen, im Menü (⋮) **Repositories** wählen und `https://github.com/Schnuecks/ha-threadflow` hinzufügen. Danach **ThreadFlow** installieren. Die App findet die Apps Matter Server und OpenThread Border Router selbst und übernimmt Gerätenamen und Räume aus Home Assistant; die meisten Einstellungen unten sind Optionen auf der Seite der App. Mehr steht in der [Doku der App](https://github.com/Schnuecks/ha-threadflow/blob/main/threadflow/DOCS.md).
+
+[![Repository zu Home Assistant hinzufügen](https://my.home-assistant.io/badges/supervisor_add_addon_repository.svg)](https://my.home-assistant.io/redirect/supervisor_add_addon_repository/?repository_url=https%3A%2F%2Fgithub.com%2FSchnuecks%2Fha-threadflow)
 
 **Docker:**
 
@@ -149,6 +152,10 @@ Für deinen eigenen OpenThread Border Router kann ThreadFlow die Border-Router-S
 ## Wie es funktioniert
 
 Abgesehen von den Aktionen, die du selbst startest, liest ThreadFlow nur. Die Thread-Diagnose des Matter-Servers liefert die Router und ihre Verbindungen, die Matter-Geräte liefern Namen, Erreichbarkeit und ihre Nachbartabellen. Damit wenig Funkverkehr entsteht, fragt ThreadFlow die Diagnose nur alle fünf Minuten frisch ab und weckt schlafende Geräte nie.
+
+## Wie es entsteht
+
+ThreadFlow entsteht mit Hilfe eines KI-Programmierassistenten. Ich lege Funktionen und Verhalten fest, prüfe die Änderungen und teste sie an meinem eigenen Thread-Netz und in einer Testinstallation von Home Assistant. Veröffentlicht wird nur, was die automatischen Prüfungen besteht: Typprüfung, Testsuite und ein Sicherheitsscan des Containers.
 
 ## Entwicklung
 

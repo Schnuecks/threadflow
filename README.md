@@ -7,6 +7,7 @@
 <p align="center">
   <img src="https://img.shields.io/badge/Node.js-26-5FA04E?logo=nodedotjs&logoColor=white" alt="Node.js 26">
   <a href="https://github.com/Schnuecks/threadflow/pkgs/container/threadflow"><img src="https://img.shields.io/badge/Docker-ready-2496ED?logo=docker&logoColor=white" alt="Docker ready"></a>
+  <a href="https://github.com/Schnuecks/ha-threadflow"><img src="https://img.shields.io/badge/Home%20Assistant-app-18BCF2?logo=homeassistant&logoColor=white" alt="Home Assistant app"></a>
   <img src="https://img.shields.io/badge/platform-amd64%20%7C%20arm64-E4572E" alt="Platform amd64 and arm64">
   <img src="https://img.shields.io/badge/Matter-matter.js%20server-8B7BFF" alt="Matter: matter.js server">
   <a href="https://github.com/Schnuecks/threadflow/actions/workflows/ci.yml"><img src="https://github.com/Schnuecks/threadflow/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
@@ -66,6 +67,8 @@
 ## Quick start
 
 **Home Assistant OS:** install ThreadFlow as an app. In Home Assistant, go to **Settings → Apps → App store**, open **Repositories** in the menu (⋮) and add `https://github.com/Schnuecks/ha-threadflow`. Then install **ThreadFlow**. It finds the Matter Server and OpenThread Border Router apps by itself and takes device names and rooms from Home Assistant; most settings below are options on the app page. Details are in the [app documentation](https://github.com/Schnuecks/ha-threadflow/blob/main/threadflow/DOCS.md).
+
+[![Add repository to Home Assistant](https://my.home-assistant.io/badges/supervisor_add_addon_repository.svg)](https://my.home-assistant.io/redirect/supervisor_add_addon_repository/?repository_url=https%3A%2F%2Fgithub.com%2FSchnuecks%2Fha-threadflow)
 
 **Docker:**
 
@@ -149,6 +152,10 @@ For your own OpenThread border router, ThreadFlow can show the border router sof
 ## How it works
 
 Apart from the actions you start yourself, ThreadFlow only reads. The Matter server's Thread diagnostics give the routers and their links, the Matter devices give names, availability and their neighbor tables. To keep radio traffic low, fresh diagnostics are only requested every five minutes, and sleepy devices are never polled.
+
+## How it's built
+
+ThreadFlow is developed with the help of an AI coding assistant. I define the features and behaviour, review the changes and test them on my own Thread network and in a test installation of Home Assistant. Nothing is released without passing the automated checks: type checks, the test suite and a container security scan.
 
 ## Development
 
