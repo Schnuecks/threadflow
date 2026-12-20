@@ -65,6 +65,10 @@
 
 ## Quick start
 
+**Home Assistant OS:** install ThreadFlow as an app. In Home Assistant, go to **Settings → Apps → App store**, open **Repositories** in the menu (⋮) and add `https://github.com/Schnuecks/ha-threadflow`. Then install **ThreadFlow**. It finds the Matter Server and OpenThread Border Router apps by itself and takes device names and rooms from Home Assistant; most settings below are options on the app page. Details are in the [app documentation](https://github.com/Schnuecks/ha-threadflow/blob/main/threadflow/DOCS.md).
+
+**Docker:**
+
 ```sh
 docker run -d --name threadflow --network host -v threadflow-data:/data ghcr.io/schnuecks/threadflow:latest
 ```
