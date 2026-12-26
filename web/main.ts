@@ -1227,7 +1227,7 @@ addEventListener("keydown", (e) => {
 const markerLabel = (m: Marker) => {
   if (!m.auto) return m.label;
   const [type, detail = ""] = m.label.split(":");
-  return t.autoMarker(type, detail.replace(">", " → "));
+  return t.autoMarker(type, detail.replaceAll(">", " → "));
 };
 
 /** Frame error trend of one link, from the device history if it is loaded */
@@ -1662,7 +1662,7 @@ function renderHealth(panel: HTMLElement) {
               .map(
                 (e) =>
                   `<li data-id="${esc(e.id)}"><time>${fmtTime(e.at)}</time><span>${e.id === "network" ? "" : `<b>${esc(nodesById.get(e.id)?.name ?? (replacedIds.has(e.id) ? t.oldDevice(e.name) : e.name))}</b> `}${esc(e.type === "replaced" && e.detail ? t.replacedEvent(e.detail) : (t.eventTypes[e.type] ?? e.type))}${
-                    e.id === "network" && e.detail ? ` <span class="mono small">${esc(e.detail.replace(">", " → "))}</span>` : ""
+                    e.id === "network" && e.detail ? ` <span class="mono small">${esc(e.detail.replaceAll(">", " → "))}</span>` : ""
                   }</span></li>`,
               )
               .join("")}</ul>`
