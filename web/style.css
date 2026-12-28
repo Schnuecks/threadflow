@@ -37,6 +37,11 @@
   box-sizing: border-box;
 }
 
+/* whatever display value the element has otherwise */
+[hidden] {
+  display: none !important;
+}
+
 html,
 body {
   margin: 0;
@@ -512,10 +517,6 @@ kbd {
   cursor: pointer;
   white-space: nowrap;
   transition: border-color 0.2s, background 0.2s;
-}
-
-.health[hidden] {
-  display: none;
 }
 
 .health:hover {
@@ -1004,10 +1005,6 @@ kbd {
   font-size: 13px;
 }
 
-.lost-chip[hidden] {
-  display: none;
-}
-
 .lost-chip > .icon {
   color: var(--poor);
 }
@@ -1026,10 +1023,6 @@ kbd {
   font-size: 13px;
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
-}
-
-.pending-chip[hidden] {
-  display: none;
 }
 
 .pending-chip .icon {
@@ -1052,10 +1045,6 @@ kbd {
   font-size: 13px;
   white-space: nowrap;
   animation: pop 0.22s cubic-bezier(0.2, 0.8, 0.2, 1);
-}
-
-.focus-chip[hidden] {
-  display: none;
 }
 
 .focus-chip b {
@@ -1893,7 +1882,6 @@ dd {
 .finding.known .sev { color: var(--faint); }
 .note.known { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; border-color: var(--faint); }
 .note.known .btn { margin-left: auto; }
-.known-form[hidden] { display: none; }
 .known-form { display: grid; grid-template-columns: 1fr auto auto; gap: 8px; align-items: center; margin: 0 0 14px; }
 .known-form p { grid-column: 1 / -1; margin: 0; }
 .known-form input, .known-form select { min-width: 0; }
@@ -1930,7 +1918,6 @@ dd {
   backdrop-filter: blur(14px);
   font-size: 13px;
 }
-.whatif[hidden] { display: none; }
 .whatif header { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; }
 .whatif header svg { width: 16px; height: 16px; color: var(--poor); flex: none; }
 .whatif header .muted { flex: 1; }
