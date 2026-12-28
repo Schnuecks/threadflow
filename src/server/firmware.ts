@@ -26,6 +26,9 @@ const NETS = {
   test: "https://on.test-net.dcl.csa-iot.org",
 };
 const LIST_TTL = 12 * 3600_000;
+/** After a failed look-up: try again after ten minutes, then ever less often */
+const RETRY_MIN = 10 * 60_000;
+const RETRY_MAX = 6 * 3600_000;
 
 /**
  * The newest release that the device can install from its current version. Every release says which
@@ -45,6 +48,9 @@ export function updatesFor(current: number, releases: FirmwareRelease[]): { upda
   return { update: show(official), beta: beta && (!official || beta.version > official.version) ? show(beta) : undefined };
 }
 
+/** The ledger answered, but with an error */
+class DclError extends Error {}
+
 export class Firmware {
   private nets: (keyof typeof NETS)[];
   private log: (...a: unknown[]) => void;
@@ -52,6 +58,9 @@ export class Firmware {
   private details = new Map<string, FirmwareRelease | null>();
   /** Products on the main net without any firmware: registered as a model, or not known at all */
   private registered = new Map<string, boolean>();
+  /** Look-ups that failed, per net and product: not again before `at` */
+  private failed = new Map<string, { at: number; wait: number }>();
+  private lastProblem = "";
   private busy = false;
   /** Called when new releases were learned */
   onChange: () => void = () => {};
@@ -102,38 +111,66 @@ export class Firmware {
       const u = unique.get(`${p.vid}/${p.pid}`)!;
       if (p.current < u.current) u.current = p.current;
     }
-    for (const { vid, pid, current } of unique.values())
-      for (const net of this.nets) {
+    let problem = "";
+    for (const net of this.nets)
+      for (const { vid, pid, current } of unique.values()) {
         const key = `${net}/${vid}/${pid}`;
-        const cached = this.lists.get(key);
-        if (!cached || Date.now() - cached.at > LIST_TTL) {
-          const body = await this.get(net, `/dcl/model/versions/${vid}/${pid}`);
-          const versions: number[] = body?.modelVersions?.softwareVersions ?? [];
-          this.lists.set(key, { at: Date.now(), versions });
-          changed = true;
-          if (net === "main" && !versions.length && !this.registered.has(`${vid}/${pid}`))
-            this.registered.set(`${vid}/${pid}`, Boolean((await this.get(net, `/dcl/model/models/${vid}/${pid}`))?.model));
-        }
-        for (const v of this.lists.get(key)!.versions) {
-          if (v <= current || this.details.has(`${key}/${v}`)) continue;
-          const d = (await this.get(net, `/dcl/model/versions/${vid}/${pid}/${v}`))?.modelVersion;
-          this.details.set(
-            `${key}/${v}`,
-            d && d.softwareVersionValid !== false
-              ? {
-                  version: Number(d.softwareVersion),
-                  versionString: String(d.softwareVersionString ?? d.softwareVersion),
-                  min: Number(d.minApplicableSoftwareVersion ?? 0),
-                  max: Number(d.maxApplicableSoftwareVersion ?? 0xffffffff),
-                  ota: Boolean(d.otaUrl),
-                  notes: d.releaseNotesUrl || undefined,
-                  beta: net === "test",
-                }
-              : null,
-          );
-          changed = true;
+        const failed = this.failed.get(key);
+        if (failed && Date.now() < failed.at) continue;
+        try {
+          if (await this.fetchProduct(net, vid, pid, current)) changed = true;
+          this.failed.delete(key);
+        } catch (e) {
+          problem = (e as Error).message;
+          const wait = failed ? Math.min(failed.wait * 2, RETRY_MAX) : RETRY_MIN;
+          this.failed.set(key, { at: Date.now() + wait, wait });
+          // an answer that is an error concerns this product; no answer at all concerns the whole net,
+          // and waiting for it with every single product would take minutes
+          if (!(e instanceof DclError)) {
+            for (const p of unique.values()) this.failed.set(`${net}/${p.vid}/${p.pid}`, { at: Date.now() + wait, wait });
+            break;
+          }
         }
       }
+    if (problem && problem !== this.lastProblem) this.log(`Firmware check: ${problem}; trying again later`);
+    if (problem || !this.failed.size) this.lastProblem = problem;
+    return changed;
+  }
+
+  /** One product on one net; true if something new was learned */
+  private async fetchProduct(net: keyof typeof NETS, vid: number, pid: number, current: number): Promise<boolean> {
+    let changed = false;
+    const key = `${net}/${vid}/${pid}`;
+    const cached = this.lists.get(key);
+    if (!cached || Date.now() - cached.at > LIST_TTL) {
+      const body = await this.get(net, `/dcl/model/versions/${vid}/${pid}`);
+      const versions: number[] = body?.modelVersions?.softwareVersions ?? [];
+      this.lists.set(key, { at: Date.now(), versions });
+      changed = true;
+    }
+    if (net === "main" && !this.lists.get(key)!.versions.length && !this.registered.has(`${vid}/${pid}`)) {
+      this.registered.set(`${vid}/${pid}`, Boolean((await this.get(net, `/dcl/model/models/${vid}/${pid}`))?.model));
+      changed = true;
+    }
+    for (const v of this.lists.get(key)!.versions) {
+      if (v <= current || this.details.has(`${key}/${v}`)) continue;
+      const d = (await this.get(net, `/dcl/model/versions/${vid}/${pid}/${v}`))?.modelVersion;
+      this.details.set(
+        `${key}/${v}`,
+        d && d.softwareVersionValid !== false
+          ? {
+              version: Number(d.softwareVersion),
+              versionString: String(d.softwareVersionString ?? d.softwareVersion),
+              min: Number(d.minApplicableSoftwareVersion ?? 0),
+              max: Number(d.maxApplicableSoftwareVersion ?? 0xffffffff),
+              ota: Boolean(d.otaUrl),
+              notes: d.releaseNotesUrl || undefined,
+              beta: net === "test",
+            }
+          : null,
+      );
+      changed = true;
+    }
     return changed;
   }
 
@@ -142,7 +179,7 @@ export class Firmware {
     const res = await fetch(NETS[net] + path, { signal: AbortSignal.timeout(15_000) });
     if (res.status === 404) return undefined;
     const body = await res.json().catch(() => undefined);
-    if (!res.ok && body?.code !== 5) throw new Error(`${new URL(NETS[net]).host}: HTTP ${res.status}`);
+    if (!res.ok && body?.code !== 5) throw new DclError(`${new URL(NETS[net]).host}: HTTP ${res.status}`);
     return body?.code === 5 ? undefined : body;
   }
 }

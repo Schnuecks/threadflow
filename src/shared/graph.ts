@@ -22,6 +22,8 @@ export interface GraphNode {
   unresponsive?: number;
   extAddress?: string;
   rloc16?: number;
+  /** Extended PAN ID of its Thread network, for devices seen in the diagnostics */
+  network?: string;
   vendor?: string;
   model?: string;
   /** Room, from Home Assistant when connected */

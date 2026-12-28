@@ -11,6 +11,7 @@ const en = {
   waiting: "Waiting for the Matter server…",
   lost: (since: string) => `No connection to ThreadFlow. This is how it looked at ${since}.`,
   reload: "Reload",
+  noAnswer: "No answer from ThreadFlow. A change may still have arrived.",
   noThread: "The Matter server knows no Thread network yet.",
   routers: "Routers",
   endDevices: "End devices",
@@ -287,6 +288,7 @@ const en = {
   unknownNetwork: "unknown network",
   reasons: {
     "not-discovered": "The device was not found. Is it in pairing mode and close enough? New devices need Bluetooth on the Matter server.",
+    "host-not-allowed": "ThreadFlow does not accept changes under this address. Add its host name to ALLOWED_HOSTS.",
     "passcode-mismatch": "The code does not match this device.",
     "invalid-payload": "This is not a valid setup code.",
     "attestation-rejected": "The device failed the authenticity check.",
@@ -325,6 +327,7 @@ const de: typeof en = {
   waiting: "Warte auf den Matter-Server …",
   lost: (since: string) => `Keine Verbindung zu ThreadFlow. Du siehst den Stand von ${since}.`,
   reload: "Neu laden",
+  noAnswer: "Keine Antwort von ThreadFlow. Eine Änderung kann trotzdem angekommen sein.",
   noThread: "Der Matter-Server kennt noch kein Thread-Netz.",
   routers: "Router",
   endDevices: "Endgeräte",
@@ -600,6 +603,7 @@ const de: typeof en = {
   otherNetworks: "Andere Thread-Netze in der Nähe",
   unknownNetwork: "unbekanntes Netz",
   reasons: {
+    "host-not-allowed": "Unter dieser Adresse nimmt ThreadFlow keine Änderungen an. Trage ihren Hostnamen in ALLOWED_HOSTS ein.",
     "not-discovered": "Das Gerät wurde nicht gefunden. Ist es im Kopplungsmodus und nah genug? Neue Geräte brauchen Bluetooth am Matter-Server.",
     "passcode-mismatch": "Der Code passt nicht zu diesem Gerät.",
     "invalid-payload": "Das ist kein gültiger Kopplungscode.",
