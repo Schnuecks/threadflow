@@ -901,7 +901,7 @@ function deviceSection(n: N): string {
     <div class="actions">
       ${btn("identify", t.identify, d.identifyEndpoint != null && n.available, d.identifyEndpoint == null ? t.noIdentify : "")}
       ${btn("rename", t.rename, n.available)}
-      ${btn("interview", t.interview, n.available)}
+      ${btn("interview", t.interview)}
       ${btn("ping", t.ping)}
     </div>
     ${fabricSection(n, allowed && !busy)}
