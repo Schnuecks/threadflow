@@ -1,6 +1,5 @@
 import ForceGraph3D from "3d-force-graph";
 import * as THREE from "three";
-import SpriteText from "three-spritetext";
 import { forceX, forceY, forceZ } from "d3-force-3d";
 import { renderSVG } from "uqr";
 import { adviceFor } from "./doctor-texts.ts";
@@ -14,8 +13,9 @@ import "@fontsource-variable/jetbrains-mono";
 import { lang, t } from "./i18n.ts";
 import { bars, icons } from "./icons.ts";
 import { holdRedraw, isTyping, keepState } from "./keep.ts";
+import { nameLayer } from "./labels.ts";
 import { listen } from "./live.ts";
-import { animate, flash, halo, idleRotation, layerRings, setBloom, setupBloom, shockwave, starfield } from "./effects.ts";
+import { animate, calm, flash, halo, idleRotation, layerRings, setBloom, setupBloom, shockwave, starfield } from "./effects.ts";
 
 // ---------- Look ----------
 
@@ -23,8 +23,10 @@ const css = getComputedStyle(document.documentElement);
 const color = (name: string) => css.getPropertyValue(name).trim();
 const C = {
   border_router: color("--border-router"),
-  matter: color("--matter"),
-  thread: color("--thread"),
+  router: color("--router"),
+  device: color("--device"),
+  sleepy: color("--sleepy"),
+  other: color("--other"),
   good: color("--good"),
   fair: color("--fair"),
   poor: color("--poor"),
@@ -44,6 +46,8 @@ type N = GraphNode & {
   __obj?: THREE.Group;
   /** Parts of the node object that move on their own */
   __fx?: { spin?: THREE.Object3D; pulse?: THREE.Sprite; pulseBase?: number; crown?: THREE.Object3D };
+  /** 1, or less while it is faded back behind what is selected or searched */
+  __fade?: number;
 };
 type L = Omit<GraphLink, "source" | "target"> & {
   source: string | N;
@@ -64,11 +68,26 @@ const esc = (s: unknown) => String(s ?? "").replace(/[&<>"']/g, (c) => `&#${c.ch
 const writable = () => status?.actions !== false;
 const isRouter = (n: GraphNode) => n.role === "router" || n.role === "leader";
 
+/** What a device does in the mesh shows in its colour. Those the Matter server does not know are grey. */
+const nodeColor = (n: N) =>
+  !n.available
+    ? C.poor
+    : n.kind === "border_router"
+      ? C.border_router
+      : n.kind === "thread"
+        ? C.other
+        : isRouter(n)
+          ? C.router
+          : n.role === "sleepy_end_device"
+            ? C.sleepy
+            : C.device;
+const nodeSize = (n: N) => SIZE[n.role] * (n.kind === "border_router" ? 1.35 : 1);
+
 function nodeObject(n: N): THREE.Group {
   const group = new THREE.Group();
-  const base = n.available ? C[n.kind] : C.poor;
+  const base = nodeColor(n);
   const br = n.kind === "border_router";
-  const size = SIZE[n.role] * (br ? 1.35 : 1);
+  const size = nodeSize(n);
   const fx: NonNullable<N["__fx"]> = {};
   // Glowing core: bright emissive so the bloom pass makes it shine
   const core = new THREE.Mesh(
@@ -76,7 +95,8 @@ function nodeObject(n: N): THREE.Group {
     new THREE.MeshStandardMaterial({
       color: base,
       emissive: base,
-      emissiveIntensity: n.available ? 0.9 : 0.5,
+      // more on the small ones would burn their colour out to white
+      emissiveIntensity: isRouter(n) || br ? 0.45 : 0.15,
       roughness: 0.3,
       metalness: 0.2,
       transparent: true,
@@ -92,7 +112,7 @@ function nodeObject(n: N): THREE.Group {
     ),
   );
   // Halo; offline devices pulse in red
-  const glow = halo(base, size * (br ? 7 : 5), n.available ? 0.3 : 0.3);
+  const glow = halo(base, size * 5, n.available && !isRouter(n) ? 0.15 : 0.25);
   group.add(glow);
   if (!n.available) Object.assign(fx, { pulse: glow, pulseBase: size * 5 });
   // Border routers: a tilted orbit ring that keeps turning
@@ -123,11 +143,6 @@ function nodeObject(n: N): THREE.Group {
     group.add(crown);
     fx.crown = crown;
   }
-  const label = new SpriteText(n.name, isRouter(n) || br ? 3.6 : 2.8, "rgba(214,222,240,0.82)");
-  label.fontFace = "Inter, system-ui, sans-serif";
-  label.fontWeight = "500";
-  label.position.y = -(size + 5);
-  group.add(label);
   n.__obj = group;
   n.__fx = fx;
   return group;
@@ -136,6 +151,7 @@ function nodeObject(n: N): THREE.Group {
 // ---------- Graph ----------
 
 const el = document.getElementById("graph")!;
+const bar = document.querySelector<HTMLElement>(".bar")!;
 const fg = new ForceGraph3D(el, { controlType: "orbit" })
   .backgroundColor(C.bg)
   .showNavInfo(false)
@@ -147,7 +163,7 @@ const fg = new ForceGraph3D(el, { controlType: "orbit" })
   .linkMaterial((l: object) => linkMaterial(l as L))
   .linkWidth((l: object) => ((l as L).type === "child" ? 0.35 : 0.9))
   // Data flow: busier links carry more, faster and bigger particles
-  .linkDirectionalParticles((l: object) => flowLevel(l as L) + 1)
+  .linkDirectionalParticles((l: object) => (calm ? 0 : flowLevel(l as L) + 1))
   .linkDirectionalParticleWidth((l: object) => ((l as L).type === "child" ? 1.1 : 1.4) + flowLevel(l as L) * 0.35)
   .linkDirectionalParticleSpeed((l: object) => 0.0018 + flowLevel(l as L) * 0.0028)
   .linkDirectionalParticleColor((l: object) => baseColor(l as L))
@@ -193,12 +209,15 @@ function applyLayout() {
 }
 applyLayout();
 
+/** Move the camera so that the whole mesh is in view, clear of the bar */
+const frameMesh = (ms: number) => fg.zoomToFit(calm ? 0 : ms, Math.max(60, bar.getBoundingClientRect().bottom + 16));
+
 // Frame the mesh whenever a new layout has settled
 let framed = false;
 let firstFrame = true;
 fg.onEngineStop(() => {
   if (framed || !graph.nodes.length) return;
-  fg.zoomToFit(firstFrame ? 2600 : 1200, 60);
+  frameMesh(firstFrame ? 2600 : 1200);
   framed = true;
   firstFrame = false;
 });
@@ -212,7 +231,7 @@ function setExploded(on: boolean) {
     // Pinned devices move out and come back with the rest
     if (p.fx != null) Object.assign(p, { fx: p.fx * k, fy: p.fy * k, fz: p.fz * k });
     // A kick away from the centre: the explosion
-    if (on) {
+    if (on && !calm) {
       const len = Math.hypot(n.x ?? 0, n.y ?? 0, n.z ?? 0) || 1;
       const kick = 18 + Math.random() * 10;
       p.vx = ((n.x ?? Math.random() - 0.5) / len) * kick;
@@ -224,12 +243,12 @@ function setExploded(on: boolean) {
   framed = false;
   fg.d3ReheatSimulation();
   rings.setScale(on ? EXPLODE : 1);
-  if (on && effects) {
-    shockwave(scene, C.matter);
+  if (on && effects && !calm) {
+    shockwave(scene, C.router);
     flash();
   }
   // follow the cloud while it expands, then frame it exactly once it settles
-  if (on) setTimeout(() => fg.zoomToFit(1500, 40), 500);
+  if (on) setTimeout(() => frameMesh(1500), 500);
   renderExplode();
 }
 
@@ -320,13 +339,14 @@ setupBloom(fg);
 const stars = starfield(scene);
 const rings = layerRings(scene, [
   { y: 85, color: C.border_router, radius: 150 },
-  { y: 30, color: C.matter, radius: 165 },
-  { y: -75, color: C.thread, radius: 140 },
+  { y: 30, color: C.router, radius: 165 },
+  { y: -75, color: C.device, radius: 140 },
 ]);
-idleRotation(fg, el);
+idleRotation(fg, el, () => effects);
 
 // Moving parts of the nodes: one loop for all, nothing is rebuilt
 animate((t) => {
+  if (calm) return false;
   for (const n of nodesById.values()) {
     const fx = n.__fx;
     if (!fx) continue;
@@ -338,6 +358,42 @@ animate((t) => {
     }
     if (fx.pulse && fx.pulseBase) fx.pulse.scale.setScalar(fx.pulseBase * (1 + 0.35 * Math.sin(t * 4)));
   }
+});
+
+// Names: whatever is looked at comes first, then the backbone and devices with problems
+const drawNames = nameLayer(document.getElementById("names")!, () => fg.camera() as THREE.PerspectiveCamera);
+animate(() => {
+  const names = [];
+  const focus = hovered ?? selected;
+  for (const n of nodesById.values()) {
+    if (n.x == null || !inFocus(n.id)) continue;
+    const looked = n.id === focus ? 100 : searchHits?.has(n.id) ? 80 : focus && focusSet.has(n.id) ? 60 : 0;
+    const strong = isRouter(n) || n.kind === "border_router";
+    const rank = looked || (n.role === "leader" ? 45 : isActiveBr(n) ? 40 : strong ? 30 : 10) + (n.available ? 0 : 25) + (problemMarkers.has(n.id) ? 15 : 0);
+    names.push({ id: n.id, text: n.name, x: n.x, y: n.y ?? 0, z: n.z ?? 0, radius: nodeSize(n), rank, opacity: (n.__fade ?? 1) < 1 ? 0 : 1, strong });
+  }
+  drawNames(names);
+});
+
+// The middle of the picture is the middle of what the cards leave free, so nothing hides behind them
+const center = { x: 0, y: 0 };
+animate((_t, dt) => {
+  const [W, H] = [innerWidth, innerHeight];
+  const area = { left: 0, right: W, top: bar.getBoundingClientRect().bottom, bottom: H };
+  for (const id of ["summary", "panel"]) {
+    const r = document.getElementById(id)!.getBoundingClientRect();
+    if (!r.width) continue;
+    // a sheet over the full width on small screens, a column at the side otherwise
+    if (r.width > W * 0.7) area.bottom = Math.min(area.bottom, r.top);
+    else if (r.left < W - r.right) area.left = r.right;
+    else area.right = r.left;
+  }
+  const to = { x: (area.left + area.right - W) / 2, y: (area.top + area.bottom - H) / 2 };
+  if (Math.abs(to.x - center.x) + Math.abs(to.y - center.y) < 0.5) return;
+  const k = calm ? 1 : Math.min(1, dt * 5);
+  center.x += (to.x - center.x) * k;
+  center.y += (to.y - center.y) * k;
+  (fg.camera() as THREE.PerspectiveCamera).setViewOffset(W, H, -center.x, -center.y, W, H);
 });
 
 const EFFECTS_KEY = "threadflow.effects";
@@ -375,7 +431,7 @@ let introDone = false;
 function intro() {
   if (introDone || !graph.nodes.length) return;
   introDone = true;
-  setTimeout(() => fg.zoomToFit(2600, 60), 900);
+  setTimeout(() => frameMesh(2600), calm ? 0 : 900);
 }
 
 addEventListener("resize", () => fg.width(innerWidth).height(innerHeight));
@@ -464,10 +520,16 @@ function setFocus(id: string | undefined, hops = focusHops, selectRoot = true) {
 /** Hide everything outside the focus directly on the objects; nothing gets rebuilt */
 function applyFocus() {
   for (const n of nodesById.values()) if (n.__obj) n.__obj.visible = inFocus(n.id);
+  showLinks();
+}
+
+/** Lines within the focus; particles only on those that are not faded back. The library shares one
+ *  material among all particles of a colour, so they cannot fade one by one. */
+function showLinks() {
   for (const l of fg.graphData().links as L[]) {
     const show = inFocus(endId(l.source)) && inFocus(endId(l.target));
     if (l.__lineObj) l.__lineObj.visible = show;
-    if (l.__photonsObj) l.__photonsObj.visible = show;
+    if (l.__photonsObj) l.__photonsObj.visible = show && linkMaterial(l).opacity === LINK_OPACITY;
   }
 }
 
@@ -585,11 +647,12 @@ function refreshStyles() {
   const hits = searchHits && focus === undefined ? searchHits : undefined;
   for (const n of nodesById.values()) {
     const dim = hits ? !hits.has(n.id) : focus !== undefined && !focusSet.has(n.id);
+    n.__fade = !dim ? 1 : hits ? 0.06 : 0.18;
     n.__obj?.traverse((o) => {
       const m = (o as THREE.Mesh).material as THREE.Material | undefined;
       if (!m) return;
       m.userData.baseOpacity ??= m.opacity;
-      m.opacity = dim ? m.userData.baseOpacity * (hits ? 0.06 : 0.18) : m.userData.baseOpacity;
+      m.opacity = m.userData.baseOpacity * n.__fade!;
       m.transparent = true;
     });
     n.__obj?.scale.setScalar(hits?.has(n.id) ? 1.6 : 1);
@@ -600,6 +663,7 @@ function refreshStyles() {
     if (hits) m.opacity = hits.has(l.source) && hits.has(l.target) ? LINK_OPACITY : 0.02;
     else m.opacity = focus && l.source !== focus && l.target !== focus ? 0.06 : LINK_OPACITY;
   }
+  showLinks();
 }
 
 function neighborsOf(id: string) {
@@ -619,6 +683,7 @@ function hover(n: N | null) {
 }
 
 function select(id: string | undefined, fly = false) {
+  setOverview(false);
   selected = id;
   networkView = undefined;
   healthView = false;
@@ -633,7 +698,7 @@ function flyTo(n: N) {
   if (n.x == null) return;
   const dist = 140;
   const r = 1 + dist / (Math.hypot(n.x, n.y ?? 0, n.z ?? 0) || 1);
-  fg.cameraPosition({ x: n.x * r, y: (n.y ?? 0) * r + 20, z: (n.z ?? 0) * r }, n as { x: number; y: number; z: number }, 900);
+  fg.cameraPosition({ x: n.x * r, y: (n.y ?? 0) * r + 20, z: (n.z ?? 0) * r }, n as { x: number; y: number; z: number }, calm ? 0 : 900);
 }
 
 /** Take a new graph from the server; existing nodes keep their position */
@@ -693,12 +758,16 @@ function update(next: Graph) {
   }
   syncLinkMaterials(next.links);
   // node objects may be new after an update: re-attach markers on the next frame
-  requestAnimationFrame(updateMarkers);
+  requestAnimationFrame(() => {
+    updateMarkers();
+    showLinks();
+  });
   intro();
   if (selected && !nodesById.has(selected)) selected = undefined;
   focusSet = neighborsOf(hovered ?? selected ?? "");
   refreshStyles();
   renderSummary();
+  renderLegend();
   renderWhatIf();
   renderPanel();
   renderEmpty();
@@ -715,16 +784,23 @@ function renderStatus() {
   add.hidden = !s?.actions || !s.matterServer.connected;
   const mark = document.getElementById("mark") as HTMLButtonElement;
   mark.hidden = s?.actions === false;
+  document.getElementById("sources")!.innerHTML = sourceChips();
+  renderSummary();
+  renderEmpty();
+  renderPanel();
+}
+
+function sourceChips(): string {
+  if (!status) return "";
+  const { matterServer: m, borderRouter: b } = status;
   const chip = (label: string, ok: boolean, title: string) => {
     const state = online ? (ok ? "ok" : "") : "unknown";
     return `<span class="chip ${state}" title="${esc(`${label}: ${title}`)}"><span>${esc(label)}</span></span>`;
   };
-  document.getElementById("sources")!.innerHTML = s
-    ? chip(t.matterServer, s.matterServer.connected, s.matterServer.connected ? `${s.matterServer.url} · ${s.matterServer.version ?? ""}` : (s.matterServer.error ?? t.notConnected)) +
-      chip(t.borderRouter, s.borderRouter.connected, s.borderRouter.connected ? (s.borderRouter.url ?? "") : (s.borderRouter.error ?? t.notConnected))
-    : "";
-  renderEmpty();
-  renderPanel();
+  return (
+    chip(t.matterServer, m.connected, m.connected ? `${m.url} · ${m.version ?? ""}` : (m.error ?? t.notConnected)) +
+    chip(t.borderRouter, b.connected, b.connected ? (b.url ?? "") : (b.error ?? t.notConnected))
+  );
 }
 
 function renderEmpty() {
@@ -743,11 +819,21 @@ function renderSummary() {
   const devices = graph.nodes.length - routers;
   const offline = graph.nodes.filter((n) => !n.available).length;
   const name = (id: string) => nodesById.get(id)?.name ?? id;
+  // what makes it a weak link: the signal, lost frames, or a link quality that is low in spite of both
+  const reason = (l: GraphLink) => {
+    const q = linkQuality(l);
+    const lost = l.frameErrorRate ?? 0;
+    if (l.rssi != null && l.rssi <= -80) return `${bars(l.rssi, q)}${l.rssi} dBm`;
+    if (lost >= 0.1) return `<span class="${lost >= 0.25 ? "q1" : "q2"}">${esc(t.framesLost(Math.round(lost * 100)))}</span>`;
+    return `<span class="${q === 1 ? "q1" : "q2"}">LQ ${q ?? "?"}</span>`;
+  };
+  const values = (l: GraphLink) =>
+    [l.rssi != null ? `${l.rssi} dBm` : "", `LQ ${linkQuality(l) ?? "?"}`, l.frameErrorRate ? t.framesLost(Math.round(l.frameErrorRate * 100)) : ""].filter(Boolean).join(" · ");
   const weak = graph.links
     .map((l) => ({ l, q: linkQuality(l) ?? 9, rssi: l.rssi ?? 0 }))
     .filter((x) => x.q <= 2 || x.rssi <= -85 || (x.l.frameErrorRate ?? 0) >= 0.1)
     .sort((a, b) => a.q - b.q || a.rssi - b.rssi)
-    .slice(0, 6);
+    .slice(0, 5);
   document.getElementById("summary")!.innerHTML = `
     <div class="stats">
       <div class="stat"><b>${routers}</b><span>${t.routers}</span></div>
@@ -760,12 +846,39 @@ function renderSummary() {
         ? `<ul class="rows">${weak
             .map(
               ({ l }) =>
-                `<li data-id="${esc(l.target)}"><span class="name">${esc(name(l.source))} ↔ ${esc(name(l.target))}</span><span class="val">${bars(l.rssi, linkQuality(l))}${l.rssi != null ? `${l.rssi} dBm` : `LQ ${linkQuality(l) ?? "?"}`}</span></li>`,
+                `<li ${pick(l.target)} title="${esc(values(l))}"><span class="pair"><span class="name">${esc(name(l.source))}</span><span class="name">↔ ${esc(name(l.target))}</span></span><span class="val">${reason(l)}</span></li>`,
             )
             .join("")}</ul>`
         : `<div class="muted small">${t.noWeakLinks}</div>`
-    }`;
+    }
+    <div class="small-only"><h3>${t.legend}</h3><div class="legend-items">${legendItems()}</div></div>
+    <div class="sources">${sourceChips()}</div>`;
 }
+
+/** A list row that opens a device: reachable and usable with the keyboard, too */
+const pick = (id: string) => `data-id="${esc(id)}" role="button" tabindex="0"`;
+addEventListener("keydown", (e) => {
+  const row = (e.target as HTMLElement).closest?.<HTMLElement>('li[role="button"]');
+  if (!row || (e.key !== "Enter" && e.key !== " ")) return;
+  e.preventDefault();
+  row.click();
+});
+
+// On small screens the overview shares the space with the side panel and is opened with a button
+const overviewBtn = document.getElementById("overview")!;
+overviewBtn.innerHTML = icons.list;
+overviewBtn.title = t.overview;
+overviewBtn.setAttribute("aria-label", t.overview);
+function setOverview(on: boolean) {
+  document.body.classList.toggle("overview", on);
+  overviewBtn.setAttribute("aria-pressed", String(on));
+}
+setOverview(false);
+overviewBtn.addEventListener("click", () => {
+  const on = !document.body.classList.contains("overview");
+  select(undefined);
+  setOverview(on);
+});
 
 const panelBox = document.getElementById("panel")!;
 const panelHold = holdRedraw(panelBox, () => renderPanel());
@@ -803,7 +916,7 @@ function drawPanel(panel: HTMLElement) {
     <header>
       <div>
         <h2>${esc(n.name)}</h2>
-        <div class="sub"><span class="dot" style="background:${n.available ? C[n.kind] : C.poor};box-shadow:0 0 10px ${n.available ? C[n.kind] : C.poor}"></span>${t.kinds[n.kind]} · ${t.roles[n.role]}</div>
+        <div class="sub"><span class="dot" style="background:${nodeColor(n)};box-shadow:0 0 10px ${nodeColor(n)}"></span>${t.kinds[n.kind]} · ${t.roles[n.role]}</div>
       </div>
       <button class="close" title="${t.close}" aria-label="${t.close}">${icons.close}</button>
     </header>
@@ -842,7 +955,7 @@ function drawPanel(panel: HTMLElement) {
           l.rssi != null ? `${l.rssi} dBm` : "",
           l.frameErrorRate ? `${Math.round(l.frameErrorRate * 100)} % ${t.fer}` : "",
         ].filter(Boolean);
-        return `<li class="link" data-id="${esc(other)}"><span class="name"><span class="dot" style="background:${l.type === "child" ? C.child : qualityColor(q)}"></span>${esc(nodesById.get(other)?.name ?? other)}</span><span class="val small">${bars(l.rssi, q)}${esc(parts.join(" · "))}${linkSpark(n.id, other)}</span></li>`;
+        return `<li class="link" ${pick(other)}><span class="name"><span class="dot" style="background:${l.type === "child" ? C.child : qualityColor(q)}"></span>${esc(nodesById.get(other)?.name ?? other)}</span><span class="val small">${bars(l.rssi, q)}${esc(parts.join(" · "))}${linkSpark(n.id, other)}</span></li>`;
       })
       .join("")}</ul>
     ${
@@ -988,6 +1101,21 @@ function askRemoveFabric(n: N, f: FabricInfo) {
 }
 
 /** Removing an old device from the Matter server: explain, then require its name */
+function askConfirm(title: string, text: string, then: () => void) {
+  dialog.innerHTML = `
+    <form method="dialog">
+      <h2>${esc(title)}</h2>
+      <p>${esc(text)}</p>
+      <div class="buttons">
+        <button class="btn" value="cancel">${t.cancel}</button>
+        <button class="btn primary" value="ok">${esc(title)}</button>
+      </div>
+    </form>`;
+  dialog.onclose = () => dialog.returnValue === "ok" && then();
+  dialog.returnValue = "";
+  dialog.showModal();
+}
+
 function askRemoveNode(nodeId: number, name: string, newName: string) {
   dialog.innerHTML = `
     <form method="dialog">
@@ -1138,19 +1266,36 @@ for (const id of ["panel", "summary"])
     if (li) select(li.dataset.id, true);
   });
 
-function renderLegend() {
-  const item = (c: string, label: string, round = false) =>
-    `<span><i style="background:${c};box-shadow:0 0 8px ${c};${round ? "width:9px;height:9px;border-radius:50%" : ""}"></i>${label}</span>`;
-  document.getElementById("legend")!.innerHTML = [
-    item(C.border_router, t.kinds.border_router, true),
-    item(C.matter, t.kinds.matter, true),
-    item(C.thread, t.kinds.thread, true),
-    item(C.good, t.legendGood),
-    item(C.fair, t.legendFair),
-    item(C.poor, t.legendPoor),
-    item(C.child, t.legendChild),
-    `<span class="hint">${t.focusHint}</span>`,
+// Whatever hangs below the bar follows its height
+new ResizeObserver(() => document.documentElement.style.setProperty("--bar", `${Math.round(bar.getBoundingClientRect().bottom)}px`)).observe(bar);
+
+/** Only what is on the screen gets explained */
+function legendItems(): string {
+  const item = (cls: string, c: string, label: string) => `<span><i class="${cls}" style="color:${c}"></i>${label}</span>`;
+  const colors = new Set([...nodesById.values()].map(nodeColor));
+  const dots: [string, string][] = [
+    [C.border_router, t.kinds.border_router],
+    [C.router, t.roles.router],
+    [C.device, t.roles.end_device],
+    [C.sleepy, t.roles.sleepy_end_device],
+    [C.other, t.legendOther],
+    [C.poor, t.unavailable],
+  ];
+  return [
+    ...dots.filter(([c]) => colors.has(c)).map(([c, label]) => item("dot", c, label)),
+    [...nodesById.values()].some((n) => n.role === "leader") ? item("ring", "#ffffff", t.roles.leader) : "",
+    problemMarkers.size ? item("ring", C.fair, t.legendProblem) : "",
+    item("", C.good, t.legendGood),
+    item("", C.fair, t.legendFair),
+    item("", C.poor, t.legendPoor),
+    item("", C.child, t.legendChild),
   ].join("");
+}
+
+function renderLegend() {
+  const html = `${legendItems()}<span class="hint">${t.focusHint}</span>`;
+  const box = document.getElementById("legend")!;
+  if (box.dataset.html !== html) box.innerHTML = box.dataset.html = html;
 }
 
 // Search: hits stand out in the mesh while typing and are listed below the field
@@ -1200,7 +1345,7 @@ function renderResults() {
       searchList
         .map(
           (n, i) => `<button type="button" class="hit${i === searchIndex ? " active" : ""}" data-id="${esc(n.id)}">
-            <span class="dot" style="background:${n.available ? C[n.kind] : C.poor}"></span>
+            <span class="dot" style="background:${nodeColor(n)}"></span>
             <span class="name">${esc(n.name)}</span>
             <span class="meta">${esc([n.area, t.roles[n.role], n.available ? "" : t.offline].filter(Boolean).join(" · "))}</span>
           </button>`,
@@ -1277,7 +1422,7 @@ const markerLabel = (m: Marker) => {
 /** Frame error trend of one link, from the device history if it is loaded */
 function linkSpark(id: string, other: string) {
   const h = historyCache.get(id)?.data.links[other];
-  return h ? sparkline(h.slice(-48).map((p) => p.fer), C.thread) : "";
+  return h ? sparkline(h.slice(-48).map((p) => p.fer), C.device) : "";
 }
 
 async function fillCharts(n: N) {
@@ -1300,8 +1445,8 @@ async function fillCharts(n: N) {
     }
     const pct = (v: number) => `${(v * 100).toFixed(v < 0.1 ? 1 : 0)} %`;
     el.replaceChildren(
-      lineChart(series.map((p) => ({ at: p.at, v: p.fer })), { ...opts, title: t.chartFer, format: pct, color: C.matter, min: 0, minSpan: 0.1 }),
-      lineChart(series.map((p) => ({ at: p.at, v: p.rssi })), { ...opts, title: t.chartRssi, format: (v) => `${Math.round(v)} dBm`, color: C.thread, minSpan: 10 }),
+      lineChart(series.map((p) => ({ at: p.at, v: p.fer })), { ...opts, title: t.chartFer, format: pct, color: C.router, min: 0, minSpan: 0.1 }),
+      lineChart(series.map((p) => ({ at: p.at, v: p.rssi })), { ...opts, title: t.chartRssi, format: (v) => `${Math.round(v)} dBm`, color: C.device, minSpan: 10 }),
       ...(series.some((p) => p.traffic != null)
         ? [lineChart(series.map((p) => ({ at: p.at, v: p.traffic })), { ...opts, title: t.chartTraffic, format: (v) => t.perMinute(v), color: C.border_router, min: 0, minSpan: 5 })]
         : []),
@@ -1391,7 +1536,7 @@ function comparisonView(c: Comparison | "loading" | { error: string }) {
   const better = c.devices.filter((x) => x.after < x.before - 0.02).slice(0, 4);
   const worse = c.devices.filter((x) => x.after > x.before + 0.02).slice(-3).reverse();
   const row = (x: { id: string; before: number; after: number }) =>
-    `<li data-id="${esc(x.id)}"><span class="name">${name(x.id)}</span><span class="val">${pct(x.before)} → ${pct(x.after)}</span></li>`;
+    `<li ${pick(x.id)}><span class="name">${name(x.id)}</span><span class="val">${pct(x.before)} → ${pct(x.after)}</span></li>`;
   return `<div class="comparison">
     <div class="muted small">${t.compareWindow(h)}</div>
     <div class="cmp-tiles">
@@ -1477,10 +1622,10 @@ function ring(score: number, size: number, stroke: number) {
   const r = (size - stroke) / 2;
   const c = 2 * Math.PI * r;
   const col = scoreColor(score);
-  return `<svg class="ring" width="${size}" height="${size}" viewBox="0 0 ${size} ${size}" aria-hidden="true">
+  return `<svg class="ring" width="${size}" height="${size}" viewBox="0 0 ${size} ${size}" style="filter:drop-shadow(0 0 4px ${col})" aria-hidden="true">
     <circle cx="${size / 2}" cy="${size / 2}" r="${r}" fill="none" stroke="rgba(255,255,255,.08)" stroke-width="${stroke}"/>
     <circle cx="${size / 2}" cy="${size / 2}" r="${r}" fill="none" stroke="${col}" stroke-width="${stroke}" stroke-linecap="round"
-      stroke-dasharray="${(c * score) / 100} ${c}" transform="rotate(-90 ${size / 2} ${size / 2})" style="filter:drop-shadow(0 0 4px ${col})"/>
+      stroke-dasharray="${(c * score) / 100} ${c}" transform="rotate(-90 ${size / 2} ${size / 2})"/>
   </svg>`;
 }
 
@@ -1626,6 +1771,7 @@ function renderHealthButton() {
 }
 
 function openHealth() {
+  setOverview(false);
   selected = undefined;
   networkView = undefined;
   healthView = true;
@@ -1636,7 +1782,7 @@ function openHealth() {
 
 const nodeChip = (id: string) => {
   const n = nodesById.get(id);
-  return n ? `<button class="chip-node" data-id="${esc(id)}"><span class="dot" style="background:${n.available ? C[n.kind] : C.poor}"></span>${esc(n.name)}</button>` : "";
+  return n ? `<button class="chip-node" data-id="${esc(id)}"><span class="dot" style="background:${nodeColor(n)}"></span>${esc(n.name)}</button>` : "";
 };
 
 function findingCard(f: Finding, i: number) {
@@ -1700,7 +1846,7 @@ function renderHealth(panel: HTMLElement) {
           ? `<ul class="timeline">${ev
               .map(
                 (e) =>
-                  `<li data-id="${esc(e.id)}"><time>${fmtTime(e.at)}</time><span>${e.id === "network" ? "" : `<b>${esc(nodesById.get(e.id)?.name ?? (replacedIds.has(e.id) ? t.oldDevice(e.name) : e.name))}</b> `}${esc(e.type === "replaced" && e.detail ? t.replacedEvent(e.detail) : (t.eventTypes[e.type] ?? e.type))}${
+                  `<li ${nodesById.has(e.id) ? pick(e.id) : ""}><time>${fmtTime(e.at)}</time><span>${e.id === "network" ? "" : `<b>${esc(nodesById.get(e.id)?.name ?? (replacedIds.has(e.id) ? t.oldDevice(e.name) : e.name))}</b> `}${esc(e.type === "replaced" && e.detail ? t.replacedEvent(e.detail) : (t.eventTypes[e.type] ?? e.type))}${
                     e.id === "network" && e.detail ? ` <span class="mono small">${esc(e.detail.replaceAll(">", " → "))}</span>` : ""
                   }</span></li>`,
               )
@@ -1720,8 +1866,9 @@ function renderHealth(panel: HTMLElement) {
       if (nodesById.has(id)) select(id, true);
     }),
   );
-  panel.querySelector("#ack")?.addEventListener("click", (e) => {
-    if (confirm(t.acknowledgeConfirm)) void change(e.currentTarget as HTMLButtonElement, "POST", "api/health/acknowledge");
+  panel.querySelector<HTMLButtonElement>("#ack")?.addEventListener("click", (e) => {
+    const btn = e.currentTarget as HTMLButtonElement;
+    askConfirm(t.acknowledge, t.acknowledgeConfirm, () => void change(btn, "POST", "api/health/acknowledge"));
   });
   panel.querySelector("#unack")?.addEventListener("click", (e) => void change(e.currentTarget as HTMLButtonElement, "DELETE", "api/health/acknowledge"));
   panel.querySelectorAll<HTMLButtonElement>("button[data-dismiss]").forEach((b) =>
@@ -1802,26 +1949,26 @@ function updateMarkers() {
   for (const [id, s] of sev) {
     const n = nodesById.get(id);
     if (!n?.__obj || problemMarkers.has(id)) continue;
-    const size = SIZE[n.role] * (n.kind === "border_router" ? 1.35 : 1);
     const m = new THREE.Mesh(
       markerGeo,
       new THREE.MeshBasicMaterial({ color: s === "critical" ? C.poor : s === "known" ? C.known : C.fair, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending }),
     );
-    m.userData = { base: size * 2.6, sev: s };
+    m.userData = { base: nodeSize(n) * 2.6, sev: s };
     m.rotation.x = Math.PI / 2;
     n.__obj.add(m);
     problemMarkers.set(id, m);
   }
+  renderLegend();
 }
 
 animate((t) => {
-  for (const m of problemMarkers.values()) {
-    const p = (t * 0.8) % 1;
+  for (const [id, m] of problemMarkers) {
+    const p = calm ? 0.3 : (t * 0.8) % 1;
     m.scale.setScalar(m.userData.base * (1 + p * 0.9));
-    (m.material as THREE.MeshBasicMaterial).opacity = 0.9 * (1 - p);
+    (m.material as THREE.MeshBasicMaterial).opacity = 0.9 * (1 - p) * (nodesById.get(id)?.__fade ?? 1);
   }
   // flicker the affected links between their own colour and the warning colour
-  const k = (Math.sin(t * 9) + 1) / 2;
+  const k = calm ? 1 : (Math.sin(t * 9) + 1) / 2;
   for (const l of graph.links) {
     const warn = problemLinks.get(`${l.source}|${l.target}`);
     const mat = linkMaterials.get(linkKey(l));
@@ -1834,6 +1981,7 @@ document.getElementById("health")!.addEventListener("click", () => (healthView &
 // ---------- Network overview ----------
 
 async function openNetwork() {
+  setOverview(false);
   selected = undefined;
   focusSet = new Set();
   refreshStyles();
@@ -1862,7 +2010,7 @@ function criticalSection() {
     <p class="muted small">${t.criticalHint}</p>
     <ul class="rows" style="margin-bottom:18px">${list
       .map(
-        (r) => `<li class="link" data-simulate-row="${esc(r.id)}"><span class="name">${esc(nodesById.get(r.id)?.name ?? r.id)}</span>
+        (r) => `<li class="link" data-simulate-row="${esc(r.id)}" role="button" tabindex="0"><span class="name">${esc(nodesById.get(r.id)?.name ?? r.id)}</span>
           <span class="val small">${[r.cutOff ? t.criticalCut(r.cutOff) : "", r.orphans ? t.criticalOrphans(r.orphans) : ""].filter(Boolean).join(" · ")}</span></li>`,
       )
       .join("")}</ul>`;
@@ -1885,6 +2033,8 @@ function renderNetwork(panel: HTMLElement) {
       n.omrPrefixes.length > 1 ? t.severalOmr(n.omrPrefixes.length) : "",
       n.omrPrefixes.length === 0 && n.routers ? t.noOmr : "",
     ].filter(Boolean);
+    // everything else that stands out is in the diagnosis
+    const open = health?.findings.filter((f) => !f.known && f.severity !== "info").length ?? 0;
     const d = n.dataset ?? {};
     panel.innerHTML = `${head}
       <dl>
@@ -1899,7 +2049,8 @@ function renderNetwork(panel: HTMLElement) {
       <h3>${t.spectrumTitle}</h3>
       <div id="spectrum"></div>
       <h3>${t.findings}</h3>
-      <div class="note ${findings.length ? "warn" : "ok"}">${findings.length ? findings.map(esc).join("<br>") : t.noFindings}</div>
+      ${findings.length || !open ? `<div class="note ${findings.length ? "warn" : "ok"}">${findings.length ? findings.map(esc).join("<br>") : t.noFindings}</div>` : ""}
+      ${open ? `<div class="actions"><button class="btn" id="to-health">${icons.alert}${t.toHealth(open)}</button></div>` : ""}
       ${
         n.partitions.length > 1
           ? `<h3>${t.partitions}</h3><ul class="rows" style="margin-bottom:18px">${n.partitions
@@ -1948,8 +2099,8 @@ function renderNetwork(panel: HTMLElement) {
           current: spectrum.current,
           allowed: spectrum.allowed,
           wifi: [1, 6, 11],
-          color: C.thread,
-          currentColor: C.matter,
+          color: C.device,
+          currentColor: C.router,
           mutedColor: C.child,
           labels: t.spectrumLabels,
         }),
@@ -1957,6 +2108,7 @@ function renderNetwork(panel: HTMLElement) {
     }
   }
   panel.querySelectorAll<HTMLElement>("[data-simulate-row]").forEach((el) => el.addEventListener("click", () => toggleOutage(el.dataset.simulateRow!)));
+  panel.querySelector("#to-health")?.addEventListener("click", openHealth);
   panel.querySelector("#refresh")?.addEventListener("click", async (e) => {
     const btn = e.currentTarget as HTMLButtonElement;
     btn.disabled = true;
