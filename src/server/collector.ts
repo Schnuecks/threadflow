@@ -11,11 +11,12 @@ import type { History } from "./history.ts";
 import { entityMoves, findReplacements, goneDevices, setAsideReplaced } from "./replacements.ts";
 import { buildNetwork, decodeDataset, type Dataset } from "./network.ts";
 import { MatterClient } from "./matter.ts";
+import { NeighborTables } from "./neighbors.ts";
 import { otbrActiveDataset, otbrNode, otbrPending, type OtbrNode, type PendingChange } from "./otbr.ts";
 import { commissionChecks, meshSnapshot } from "./commissioning.ts";
 import { updatesFor, type Firmware } from "./firmware.ts";
 import type { RadioFirmware } from "./radio.ts";
-import { buildGraph, hex, isThreadNode, trafficRate, type BorderRouter, type DiagNetwork, type MatterNode, type TopologyInput, type TrafficSample } from "./topology.ts";
+import { ATTR_NEIGHBORS, buildGraph, hex, isSleepy, isThreadNode, trafficRate, type BorderRouter, type DiagNetwork, type MatterNode, type TopologyInput, type TrafficSample } from "./topology.ts";
 
 export interface CollectorOptions {
   /** Fixed Matter server URL; without it the usual places are tried */
@@ -105,6 +106,7 @@ export class Collector {
 
   private matter: MatterClient | undefined;
   private nodes = new Map<number, MatterNode>();
+  private tables = new NeighborTables();
   private addresses = new Map<number, string[]>();
   private unresponsive = new Map<number, number>();
   private borderRouters: BorderRouter[] = [];
@@ -274,6 +276,7 @@ export class Collector {
             : [],
         recentRouters: [...this.recentRouters.values()],
         knownIds: this.opts.history.matterIds(),
+        readTables: this.tables.known,
       });
       this.opts.history.rememberMatterIds(this.graph);
       this.rememberRouters();
@@ -511,6 +514,7 @@ export class Collector {
         await client.connect(candidates.length > 1 ? 3_000 : 10_000);
         const nodes = await client.command<MatterNode[]>("start_listening");
         this.nodes = new Map(nodes.map((n) => [n.node_id, n]));
+        this.tables.connected(nodes);
         this.matter = client;
         this.opts.log(`Matter server ${url}: ${client.info?.sdk_version ?? "connected"}, ${nodes.length} nodes`);
         this.setStatus({ matterServer: this.serverStatus(client) });
@@ -528,15 +532,18 @@ export class Collector {
       case "node_added":
       case "node_updated":
         this.nodes.set(data.node_id, data);
+        this.tables.updated(data);
         break;
       case "node_removed":
         this.nodes.delete(data);
+        this.tables.removed(data);
         break;
       case "attribute_updated": {
         const [nodeId, path, value] = data as [number, string, unknown];
         const node = this.nodes.get(nodeId);
         if (!node) return;
         node.attributes[path] = value;
+        if (path === ATTR_NEIGHBORS) this.tables.reported(nodeId, value);
         // Only changes that affect the graph trigger a rebuild
         if (!path.startsWith("0/53/") && !path.startsWith("0/40/")) return;
         break;
@@ -691,13 +698,14 @@ export class Collector {
   private async readNodes(matter: MatterClient) {
     for (const n of this.nodes.values()) {
       if (!isThreadNode(n) || !n.available) continue;
-      const sleepy = Object.keys(n.attributes).some((k) => k.startsWith("0/70/"));
+      const sleepy = isSleepy(n);
       try {
         if (!sleepy) {
           try {
-            const r = await matter.command<Record<string, unknown>>("read_attribute", { node_id: n.node_id, attribute_path: "0/53/7" }, 30_000);
-            const table = r?.["0/53/7"];
-            if (Array.isArray(table)) n.attributes["0/53/7"] = table;
+            const r = await matter.command<Record<string, unknown>>("read_attribute", { node_id: n.node_id, attribute_path: ATTR_NEIGHBORS }, 30_000);
+            const table = r?.[ATTR_NEIGHBORS];
+            // the node may have been sent again in the meantime
+            if (Array.isArray(table)) this.tables.read(this.nodes.get(n.node_id) ?? n, table);
             this.unresponsive.delete(n.node_id);
           } catch (e) {
             // listed as available but does not answer: the Matter session may hang
