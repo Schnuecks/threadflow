@@ -1,8 +1,9 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { compareVersions, diagnose, freeWifi, singlePoints, wifiOverlap, type DoctorInput } from "../src/server/doctor.ts";
+import { Collector } from "../src/server/collector.ts";
 import { History } from "../src/server/history.ts";
-import type { Graph, GraphNode, NetworkInfo } from "../src/shared/graph.ts";
+import type { Graph, GraphNode, HealthReport, NetworkInfo } from "../src/shared/graph.ts";
 
 const node = (id: string, extra: Partial<GraphNode> = {}): GraphNode => ({ id, name: id, kind: "thread", role: "router", available: true, counters: {}, ...extra });
 
@@ -404,4 +405,57 @@ test("an old device left on the Matter server after a swap can be removed from i
   assert.equal(f?.severity, "info");
   assert.deepEqual(f?.nodes, ["lamp1"]);
   assert.deepEqual(f?.action, { type: "remove_node", matterNodeId: 104 });
+});
+
+test("without the Matter server the diagnosis says so instead of calling the data old", () => {
+  const old = 40 * 60_000;
+  const stale = diagnose(input({ now: old }));
+  assert.ok(codes(stale).includes("stale_diagnostics"));
+  assert.ok(stale.passed.includes("matter_server_down"));
+  const down = diagnose(input({ now: old, matterDown: 40 }));
+  assert.equal(down.findings[0].code, "matter_server_down");
+  assert.equal(down.findings[0].severity, "critical");
+  assert.ok(!codes(down).includes("stale_diagnostics"));
+  assert.ok(!down.passed.includes("stale_diagnostics"));
+  // with one query an hour, 40 minutes are normal
+  assert.ok(!codes(diagnose(input({ now: old, refreshMinutes: 60 }))).includes("stale_diagnostics"));
+});
+
+test("the collector reports a lost Matter server, also while the diagnostics are incomplete", () => {
+  const make = () => {
+    const c = new Collector({ diagRefresh: 300_000, poll: 60_000, actions: true, history: new History(undefined), log: () => {} });
+    // the parts a test cannot reach from outside
+    return c as unknown as { graph: Graph; health?: HealthReport; incomplete: boolean; matterDownSince?: number; examine(): void };
+  };
+  const found = (c: ReturnType<typeof make>) => c.health?.findings.map((f) => f.code) ?? [];
+  const minutes = (n: number) => Date.now() - n * 60_000;
+
+  // never connected: nothing to say at first, then only this
+  const fresh = make();
+  fresh.matterDownSince = minutes(1);
+  fresh.examine();
+  assert.equal(fresh.health, undefined);
+  fresh.matterDownSince = minutes(5);
+  fresh.examine();
+  assert.deepEqual(found(fresh), ["matter_server_down"]);
+
+  // lost while running, first with a complete and then with half a picture
+  const c = make();
+  c.graph = { ...graph, networks: [{ ...graph.networks[0], collectedAt: Date.now() }] };
+  c.examine();
+  const before = found(c);
+  const score = c.health!.score;
+  assert.ok(before.length && !before.includes("matter_server_down"));
+  c.matterDownSince = minutes(5);
+  c.examine();
+  assert.equal(found(c)[0], "matter_server_down");
+  assert.ok(c.health!.score < score);
+  c.incomplete = true;
+  c.examine();
+  c.examine();
+  assert.deepEqual(found(c).filter((x) => x === "matter_server_down").length, 1);
+  c.matterDownSince = undefined;
+  c.examine();
+  assert.deepEqual(found(c), before);
+  assert.equal(c.health!.score, score);
 });

@@ -167,6 +167,28 @@ test("diagnostics that shrank to less than half look incomplete", async () => {
   assert.equal(looksIncomplete(17, 7), true);
   assert.equal(looksIncomplete(17, 12), false);
   assert.equal(looksIncomplete(3, 2), false);
+  // a mesh known to have one router is complete with one, but not with none
+  assert.equal(looksIncomplete(1, 1), false);
+  assert.equal(looksIncomplete(1, 0), true);
+});
+
+test("a small result that stays is taken as the real mesh", async () => {
+  const { staysSmall } = await import("../src/server/collector.ts");
+  assert.equal(staysSmall(0, 1, 1), false);
+  assert.equal(staysSmall(0, 1, 2), true); // border router with a few sensors
+  assert.equal(staysSmall(17, 7, 2), true);
+  // a big mesh down to one router: wait longer before every device counts as gone
+  assert.equal(staysSmall(17, 1, 2), false);
+  assert.equal(staysSmall(17, 1, 5), true);
+  assert.equal(staysSmall(17, 0, 99), false);
+});
+
+test("the own border router counts even when the diagnostics leave it out", async () => {
+  const { meshRouters } = await import("../src/server/collector.ts");
+  assert.equal(meshRouters(diagnostics, { state: "leader", rloc16: "0xf800" }), 3);
+  assert.equal(meshRouters(diagnostics, { state: "router", rloc16: "0x0800" }), 2);
+  assert.equal(meshRouters(diagnostics, { state: "child", rloc16: "0x0805" }), 2);
+  assert.equal(meshRouters([], { state: "leader", rloc16: "0xf800" }), 1);
 });
 
 test("router count for the quick retry ignores children", async () => {

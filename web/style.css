@@ -142,7 +142,7 @@ button.brand:hover svg {
   display: inline-flex;
   align-items: center;
   gap: 8px;
-  min-width: 0;
+  min-width: 90px;
   padding: 6px 12px;
   border: 1px solid var(--edge);
   border-radius: 999px;
@@ -152,9 +152,13 @@ button.brand:hover svg {
   font-size: 13px;
   cursor: pointer;
   white-space: nowrap;
+  transition: border-color 0.2s, background 0.2s;
+}
+
+.network .text {
+  min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
-  transition: border-color 0.2s, background 0.2s;
 }
 
 .network:hover {
@@ -177,6 +181,12 @@ button.brand:hover svg {
   animation: live 2.2s infinite;
 }
 
+/* cut off from the server: nothing here is live */
+.offline .live {
+  background: var(--faint);
+  animation: none;
+}
+
 @keyframes live {
   70% {
     box-shadow: 0 0 0 8px rgba(61, 220, 132, 0);
@@ -191,8 +201,9 @@ button.brand:hover svg {
   display: flex;
   align-items: center;
   margin-left: auto;
-  width: 240px;
-  min-width: 200px;
+  /* the first to give way when it gets narrow */
+  flex: 0 1000 240px;
+  min-width: 150px;
 }
 
 .search-icon {
@@ -364,6 +375,11 @@ kbd {
 .chip.ok::before {
   background: var(--good);
   box-shadow: 0 0 8px var(--good);
+}
+
+.chip.unknown::before {
+  background: var(--faint);
+  box-shadow: none;
 }
 
 /* ---------- Buttons ---------- */
@@ -915,12 +931,47 @@ kbd {
 
 /* ---------- Announced change ---------- */
 
-.pending-chip {
+/* below the bar, one under the other */
+.notices {
   position: fixed;
   z-index: 2;
-  top: 128px;
+  top: 82px;
   left: 50%;
   transform: translateX(-50%);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  max-width: calc(100vw - 20px);
+  pointer-events: none;
+}
+
+.notices > * {
+  pointer-events: auto;
+}
+
+.lost-chip {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 7px 8px 7px 16px;
+  border-radius: 20px;
+  border: 1px solid rgba(255, 90, 106, 0.6);
+  background: var(--glass-strong);
+  backdrop-filter: blur(22px) saturate(150%);
+  box-shadow: var(--shadow), 0 0 28px rgba(255, 90, 106, 0.25);
+  font-size: 13px;
+}
+
+.lost-chip[hidden] {
+  display: none;
+}
+
+.lost-chip > .icon {
+  color: var(--poor);
+}
+
+.pending-chip {
   display: flex;
   align-items: center;
   gap: 8px;
@@ -947,11 +998,6 @@ kbd {
 /* ---------- Focus ---------- */
 
 .focus-chip {
-  position: fixed;
-  z-index: 2;
-  top: 82px;
-  left: 50%;
-  transform: translateX(-50%);
   display: flex;
   align-items: center;
   gap: 10px;
@@ -1629,13 +1675,28 @@ dd {
 
 /* ---------- Small screens ---------- */
 
-@media (max-width: 1100px) {
-  .tool span,
+/* The network button says the most: labels of buttons that also have an icon go first */
+@media (max-width: 1800px) {
+  .tool span {
+    display: none;
+  }
+}
+
+@media (max-width: 1440px) {
   #add span {
     display: none;
   }
-  .search {
-    width: 180px;
+}
+
+@media (max-width: 1320px) {
+  .chip > span {
+    display: none;
+  }
+}
+
+@media (max-width: 1100px) {
+  .network .when {
+    display: none;
   }
 }
 
@@ -1647,7 +1708,7 @@ dd {
     right: 10px;
   }
   .search {
-    width: 100%;
+    flex: 1 1 100%;
     order: 5;
     margin-left: 0;
   }

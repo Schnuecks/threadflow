@@ -15,6 +15,8 @@ updates:
     groups:
       npm:
         patterns: ["*"]
+        # on its own: a release that breaks the simulation (test/library.test.ts) must not hold up the rest
+        exclude-patterns: ["3d-force-graph"]
         update-types: ["minor", "patch"]
     commit-message:
       prefix: "Dependencies"

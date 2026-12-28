@@ -13,6 +13,8 @@ import "@fontsource-variable/space-grotesk";
 import "@fontsource-variable/jetbrains-mono";
 import { lang, t } from "./i18n.ts";
 import { bars, icons } from "./icons.ts";
+import { holdRedraw, isTyping, keepState } from "./keep.ts";
+import { listen } from "./live.ts";
 import { animate, flash, halo, idleRotation, layerRings, setBloom, setupBloom, shockwave, starfield } from "./effects.ts";
 
 // ---------- Look ----------
@@ -529,6 +531,8 @@ function renderWhatIf() {
 
 let graph: Graph = { networks: [], nodes: [], links: [], builtAt: 0 };
 let status: SourceStatus | undefined;
+/** Whether the server's events come in; everything shown is old otherwise */
+let online = true;
 const nodesById = new Map<string, N>();
 let selected: string | undefined;
 let hovered: string | undefined;
@@ -711,8 +715,10 @@ function renderStatus() {
   add.hidden = !s?.actions || !s.matterServer.connected;
   const mark = document.getElementById("mark") as HTMLButtonElement;
   mark.hidden = s?.actions === false;
-  const chip = (label: string, ok: boolean, title: string) =>
-    `<span class="chip ${ok ? "ok" : ""}" title="${esc(title)}">${esc(label)}</span>`;
+  const chip = (label: string, ok: boolean, title: string) => {
+    const state = online ? (ok ? "ok" : "") : "unknown";
+    return `<span class="chip ${state}" title="${esc(`${label}: ${title}`)}"><span>${esc(label)}</span></span>`;
+  };
   document.getElementById("sources")!.innerHTML = s
     ? chip(t.matterServer, s.matterServer.connected, s.matterServer.connected ? `${s.matterServer.url} · ${s.matterServer.version ?? ""}` : (s.matterServer.error ?? t.notConnected)) +
       chip(t.borderRouter, s.borderRouter.connected, s.borderRouter.connected ? (s.borderRouter.url ?? "") : (s.borderRouter.error ?? t.notConnected))
@@ -731,7 +737,7 @@ function renderEmpty() {
 function renderSummary() {
   const net = graph.networks[0];
   document.getElementById("network")!.innerHTML = net
-    ? `<span class="live"></span><b>${esc(net.name)}</b>${net.channel != null ? ` · ${t.channel} <b>${net.channel}</b>` : ""} · ${t.updated} ${fmtTime(net.collectedAt)}${graph.networks.length > 1 ? ` · +${graph.networks.length - 1}` : ""}`
+    ? `<span class="live"></span><span class="text"><b>${esc(net.name)}</b>${net.channel != null ? ` · ${t.channel} <b>${net.channel}</b>` : ""}${graph.networks.length > 1 ? ` · +${graph.networks.length - 1}` : ""}<span class="when"> · ${t.updated} ${fmtTime(net.collectedAt)}</span></span>`
     : "";
   const routers = graph.nodes.filter(isRouter).length;
   const devices = graph.nodes.length - routers;
@@ -761,8 +767,22 @@ function renderSummary() {
     }`;
 }
 
+const panelBox = document.getElementById("panel")!;
+const panelHold = holdRedraw(panelBox, () => renderPanel());
+/** What the panel shows; a redraw of the same view keeps what the user opened or typed in it */
+let panelView = "";
+
 function renderPanel() {
-  const panel = document.getElementById("panel")!;
+  const view = selected ? `device ${selected}` : healthView ? "health" : networkView ? "network" : "";
+  const same = view === panelView && !panelBox.hidden;
+  if (same && panelHold.hold()) return;
+  const restore = same ? keepState(panelBox) : () => (panelBox.scrollTop = 0);
+  panelView = view;
+  drawPanel(panelBox);
+  restore();
+}
+
+function drawPanel(panel: HTMLElement) {
   if (healthView && !selected) return renderHealth(panel);
   if (networkView && !selected) return renderNetwork(panel);
   const n = selected ? nodesById.get(selected) : undefined;
@@ -1210,13 +1230,18 @@ results.addEventListener("mousedown", (e) => {
   pickResult(nodesById.get(b.dataset.id!));
 });
 addEventListener("keydown", (e) => {
-  if (dialog.open) return;
+  // shortcuts of the browser, and keys that belong to whatever is being typed into
+  if (dialog.open || e.ctrlKey || e.metaKey || e.altKey || e.isComposing) return;
+  if (isTyping(document.activeElement)) {
+    if (e.key === "Escape") (document.activeElement as HTMLElement).blur();
+    return;
+  }
   if (e.key === "Escape") {
     if (focusRoot) setFocus(undefined);
     else select(undefined);
   }
-  if (e.key.toLowerCase() === "e" && !(document.activeElement instanceof HTMLInputElement)) setExploded(!exploded);
-  if (e.key === "/" && document.activeElement !== search) {
+  if (e.key.toLowerCase() === "e") setExploded(!exploded);
+  if (e.key === "/") {
     e.preventDefault();
     search.focus();
   }
@@ -1571,6 +1596,8 @@ function bindKnown(panel: HTMLElement, n: N) {
     const reason = String(data.get("reason") ?? "").trim();
     if (!reason) return;
     form.querySelector("button")!.disabled = true;
+    // done typing: the panel may be drawn again
+    (document.activeElement as HTMLElement | null)?.blur();
     void send("POST", { reason, days: Number(data.get("days")) });
   });
   panel.querySelector("#known-clear")?.addEventListener("click", () => void send("DELETE"));
@@ -1609,7 +1636,7 @@ function findingCard(f: Finding, i: number) {
     <header><span class="sev">${t.severity[f.severity]}</span><h4>${esc(a.title(p))}</h4></header>
     <p>${esc(a.why(p))}</p>
     ${chips ? `<div class="chips">${chips}${f.nodes.length > 12 ? `<span class="muted small">+${f.nodes.length - 12}</span>` : ""}</div>` : ""}
-    <details ${f.severity === "critical" && !f.known ? "open" : ""}><summary>${t.whatToDo}</summary><ol>${a.steps(p).map((s) => `<li>${esc(s)}</li>`).join("")}</ol></details>
+    <details data-key="${esc(`${f.code}|${f.nodes[0] ?? ""}`)}" ${f.severity === "critical" && !f.known ? "open" : ""}><summary>${t.whatToDo}</summary><ol>${a.steps(p).map((s) => `<li>${esc(s)}</li>`).join("")}</ol></details>
     <div class="actions" style="margin:0">
       ${f.action?.type === "interview" && writable() ? `<button class="btn small primary" data-revive="${f.action.matterNodeId}">${icons.refresh}${t.reconnect}</button>` : ""}
       ${f.action?.type === "remove_node" && writable() ? `<button class="btn small danger" data-remove-node="${i}">${t.removeNode}</button>` : ""}
@@ -2166,25 +2193,41 @@ renderExplode();
 
 renderLegend();
 renderEmpty();
-const events = new EventSource("api/events");
-events.addEventListener("graph", (e) => update(JSON.parse((e as MessageEvent).data)));
-events.addEventListener("status", (e) => {
-  status = JSON.parse((e as MessageEvent).data);
-  renderStatus();
-});
-events.addEventListener("actions", (e) => {
-  actionLog = JSON.parse((e as MessageEvent).data);
-  renderPanel();
-});
-events.addEventListener("action", (e) => onAction(JSON.parse((e as MessageEvent).data)));
-events.addEventListener("markers", (e) => {
-  markers = JSON.parse((e as MessageEvent).data);
-  for (const id of comparisons.keys()) if (!markers.some((m) => m.id === id)) comparisons.delete(id);
-  renderPanel();
-});
-events.addEventListener("health", (e) => {
-  health = JSON.parse((e as MessageEvent).data);
-  renderHealthButton();
-  updateMarkers();
-  if (healthView && !selected) renderPanel();
-});
+listen(
+  "api/events",
+  {
+    graph: update,
+    status: (s: SourceStatus) => {
+      status = s;
+      renderStatus();
+    },
+    actions: (list: ActionRecord[]) => {
+      actionLog = list;
+      renderPanel();
+    },
+    action: onAction,
+    markers: (list: Marker[]) => {
+      markers = list;
+      for (const id of comparisons.keys()) if (!markers.some((m) => m.id === id)) comparisons.delete(id);
+      renderPanel();
+    },
+    health: (h: HealthReport) => {
+      health = h;
+      renderHealthButton();
+      updateMarkers();
+      if (healthView && !selected) renderPanel();
+    },
+  },
+  (now) => {
+    if (now === online) return;
+    online = now;
+    document.body.classList.toggle("offline", !online);
+    const chip = document.getElementById("lost")!;
+    chip.hidden = online;
+    if (!online) {
+      chip.innerHTML = `${icons.alert}<span>${esc(t.lost(fmtTime(Date.now())))}</span><button type="button" class="btn small">${t.reload}</button>`;
+      chip.querySelector("button")!.addEventListener("click", () => location.reload());
+    }
+    renderStatus();
+  },
+);
