@@ -108,7 +108,8 @@ export class History {
   record(graph: Graph, network: Pick<NetworkInfo, "omrPrefixes" | "partitions" | "dataset"> | undefined, now = Date.now(), snapshot = false) {
     const events: HistoryEvent[] = [];
     const parentOf = new Map<string, string>();
-    for (const l of graph.links) if (l.type === "child") parentOf.set(l.target, l.source);
+    // a parent from an old neighbor table is no news: the device may have moved on long ago
+    for (const l of graph.links) if (l.type === "child" && !l.cached) parentOf.set(l.target, l.source);
     const firstRun = this.last.size === 0;
     // A graph without diagnostics (start-up, a gap) lacks the routers: comparing it would report
     // every router as gone and back. Only availability changes are trusted then.
@@ -193,6 +194,7 @@ export class History {
         );
       const insertLink = this.db.prepare("INSERT INTO link_samples (at, a, b, fer, rssi, lq) VALUES (?, ?, ?, ?, ?, ?)");
       for (const l of graph.links) {
+        if (l.cached) continue;
         const q = [l.lqIn, l.lqOut].filter((x): x is number => x != null && x > 0);
         insertLink.run(now, l.source, l.target, l.frameErrorRate ?? null, l.rssi ?? null, q.length ? Math.min(...q) : null);
       }

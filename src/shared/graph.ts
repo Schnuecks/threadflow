@@ -90,6 +90,8 @@ export interface GraphLink {
   rssi?: number;
   /** Highest frame error rate (0–1) any side reported */
   frameErrorRate?: number;
+  /** Only known from the Matter server's copy of a neighbor table, which may be out of date */
+  cached?: true;
 }
 
 export interface ThreadNetwork {

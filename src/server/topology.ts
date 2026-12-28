@@ -84,13 +84,16 @@ export interface TopologyInput {
   knownIds?: Map<number, string>;
   /** Routers seen answering in earlier diagnostics, so one that falls silent keeps its name and identity */
   recentRouters?: { extAddress: string; rloc16: number; network?: string; name: string; kind: GraphNode["kind"]; matterNodeId?: number }[];
+  /** Nodes whose neighbor table was read from the device. Links that rest on the Matter server's copy
+   *  alone are marked; without this set every table counts as read. */
+  readTables?: ReadonlySet<number>;
   now?: number;
 }
 
 // Thread Network Diagnostics cluster, endpoint 0
 const ATTR_ROLE = "0/53/1";
 const ATTR_EXT_PAN_ID = "0/53/4";
-const ATTR_NEIGHBORS = "0/53/7";
+export const ATTR_NEIGHBORS = "0/53/7";
 // Basic Information cluster
 const ATTR_VENDOR = "0/40/1";
 const ATTR_PRODUCT = "0/40/3";
@@ -129,6 +132,7 @@ export function ip6(s: string): string {
 }
 
 export const isThreadNode = (n: MatterNode) => n.attributes[ATTR_ROLE] != null;
+export const isSleepy = (n: MatterNode) => Object.keys(n.attributes).some((k) => k.startsWith(ICD_PREFIX));
 
 /** Lowest endpoint that has the Identify cluster (attribute `<ep>/3/0`) */
 export function identifyEndpoint(n: MatterNode): number | undefined {
@@ -385,7 +389,7 @@ export function buildGraph(input: TopologyInput): Graph {
     const id = known && !nodes.has(known) ? known : `matter:${n.node_id}`;
     missing.add(n.node_id);
     const matterRole = MATTER_ROLES[Number(n.attributes[ATTR_ROLE])];
-    const sleepy = Object.keys(n.attributes).some((k) => k.startsWith(ICD_PREFIX));
+    const sleepy = isSleepy(n);
     nodes.set(id, {
       id,
       name: matterName(n),
@@ -406,6 +410,9 @@ export function buildGraph(input: TopologyInput): Graph {
   // 3. Neighbor tables of the Matter devices: RSSI and frame errors on existing links, parent links
   //    of end devices
   const byExt = (ext?: string) => (ext && nodes.has(ext) ? ext : undefined);
+  // Devices whose place the diagnostics know: an old table must not hang them off a second parent
+  const placed = new Set([...links.values()].filter((l) => l.type === "child").map((l) => l.target));
+  for (const n of nodes.values()) if (n.role === "router" || n.role === "leader") placed.add(n.id);
   for (const n of threadNodes) {
     const me = idOfMatter.get(n.node_id)!;
     const meNode = nodes.get(me)!;
@@ -415,6 +422,8 @@ export function buildGraph(input: TopologyInput): Graph {
     // A device that is neither a router nor in the diagnostics only gets a parent link if its
     // neighbor table names exactly one neighbor; REEDs list every router they hear.
     const parentKnown = missing.has(n.node_id) && table.length === 1;
+    // Sleepy devices are never asked, their table comes with the subscription
+    const cached = input.readTables && !input.readTables.has(n.node_id) && !isSleepy(n) ? { cached: true as const } : {};
     for (const x of table) {
       const other = byExt(x.ext) ?? (x.rloc16 != null && network != null ? idByRloc.get(rlocKey(network, x.rloc16)) : undefined);
       if (!other || other === me) continue;
@@ -422,14 +431,15 @@ export function buildGraph(input: TopologyInput): Graph {
       let link = links.get(key);
       if (!link) {
         if (isRouter && x.isChild) {
+          if (cached.cached && placed.has(other)) continue;
           // A router names its own children for certain, also those missing from the diagnostics
-          link = { source: me, target: other, type: "child", lqIn: x.lqi };
+          link = { source: me, target: other, type: "child", lqIn: x.lqi, ...cached };
           links.set(key, link);
           if (meNode.hiddenChildren) meNode.hiddenChildren--;
         } else {
           // Routers' links come from the route table, children of routers are counted there
           if (isRouter || x.isChild || !parentKnown) continue;
-          link = { source: other, target: me, type: "child", lqIn: x.lqi };
+          link = { source: other, target: me, type: "child", lqIn: x.lqi, ...cached };
           links.set(key, link);
           const parent = nodes.get(other);
           if (parent?.hiddenChildren) parent.hiddenChildren--;
