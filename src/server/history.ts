@@ -99,6 +99,11 @@ export class History {
     }
   }
 
+  /** Routers in the last known state: how big the mesh usually is */
+  lastRouters(): number {
+    return [...this.last.values()].filter((s) => s.role === "router" || s.role === "leader").length;
+  }
+
   /** Compare the current graph with the last known state, store events and (with a new snapshot) samples */
   record(graph: Graph, network: Pick<NetworkInfo, "omrPrefixes" | "partitions" | "dataset"> | undefined, now = Date.now(), snapshot = false) {
     const events: HistoryEvent[] = [];

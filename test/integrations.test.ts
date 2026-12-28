@@ -76,6 +76,23 @@ test("notifications: a finding that flickers shorter than the settle time is nev
   assert.deepEqual(n.update(report([]), 300_000), []);
 });
 
+test("notifications: other devices joining or leaving a finding do not make it a new one", () => {
+  const n = new Notifier([], { settleMs: 60_000, clearMs: 120_000, log: () => {} });
+  const weak = (parent: string): Finding => ({ code: "weak_parent", severity: "warning", nodes: ["sensor", parent], params: { name: "Sensor", parent, rssi: -90 } });
+  const noise = (nodes: string[]): Finding => ({ ...old, nodes });
+  const point = (lost: string[]): Finding => ({ code: "single_point", severity: "warning", nodes: ["plug", ...lost], params: { name: "Plug", count: lost.length, names: lost.join(", ") } });
+  n.update(report([]), 0);
+  const sent = [];
+  // an hour in which the affected devices change every minute
+  for (let i = 1; i <= 60; i++)
+    sent.push(...n.update(report([weak(i % 2 ? "p1" : "p2"), noise(i % 2 ? ["x", "y"] : ["y", "z", "x"]), point(i % 3 ? ["a"] : ["a", "b"])]), i * 60_000));
+  assert.equal(sent.length, 3);
+  // another device with the same problem is news
+  const other: Finding = { ...weak("p1"), nodes: ["sensor 2", "p1"] };
+  n.update(report([weak("p1"), other]), 61 * 60_000);
+  assert.equal(n.update(report([weak("p1"), other]), 63 * 60_000).filter((m) => m.severity === "warning").length, 1);
+});
+
 test("notifications: level critical ignores warnings", () => {
   const n = new Notifier([], { level: "critical", settleMs: 0, log: () => {} });
   n.update(report([]), 0);

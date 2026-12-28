@@ -1,4 +1,4 @@
-import { test } from "node:test";
+import { after, test } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import os from "node:os";
@@ -7,8 +7,12 @@ import { applyAddonOptions } from "../src/server/addon.ts";
 import { HaNames } from "../src/server/hanames.ts";
 
 const noLog = () => {};
+const dirs: string[] = [];
+after(() => dirs.forEach((d) => fs.rmSync(d, { recursive: true, force: true })));
 const optionsFile = (options: unknown) => {
-  const file = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "tf-addon-")), "options.json");
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "tf-addon-"));
+  dirs.push(dir);
+  const file = path.join(dir, "options.json");
   fs.writeFileSync(file, JSON.stringify(options));
   return file;
 };

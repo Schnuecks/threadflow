@@ -20,6 +20,10 @@ export interface DoctorInput {
   spectrum?: SpectrumInfo;
   /** Graph node ids marked as a known problem */
   known?: Set<string>;
+  /** Minutes without the Matter server, once it is more than a restart */
+  matterDown?: number;
+  /** Minutes between two queries of the diagnostics */
+  refreshMinutes?: number;
   /** Info findings marked as done, by their key */
   dismissed?: Set<string>;
   now?: number;
@@ -46,6 +50,8 @@ export const LIMITS = {
   routerWarn: 28,
   routerMax: 32,
   staleMinutes: 20,
+  /** a restart or an update of the Matter server takes less */
+  matterDownMinutes: 3,
   /** failed reads in a row before a device counts as hanging */
   unresponsive: 2,
 };
@@ -169,6 +175,14 @@ export function singlePoints(graph: Graph): Map<string, string[]> {
   return out;
 }
 
+/** ThreadFlow gets no data: everything else it shows is from before */
+export function blindFinding(matterDown: number | undefined, dataAt: number | undefined, now: number, refreshMinutes = 0): Finding | undefined {
+  if (matterDown != null) return { code: "matter_server_down", severity: "critical", nodes: [], params: { minutes: matterDown } };
+  const minutes = dataAt ? Math.round((now - dataAt) / 60_000) : 0;
+  // rare queries are a setting, not a problem: only missing two of them in a row is
+  return minutes > Math.max(LIMITS.staleMinutes, refreshMinutes * 2.5) ? { code: "stale_diagnostics", severity: "warning", nodes: [], params: { minutes } } : undefined;
+}
+
 export function diagnose(input: DoctorInput): { score: number; findings: Finding[]; passed: string[] } {
   const { graph, network } = input;
   const now = input.now ?? Date.now();
@@ -221,13 +235,10 @@ export function diagnose(input: DoctorInput): { score: number; findings: Finding
       : undefined,
   );
 
-  check("stale_diagnostics", () => {
-    const at = graph.networks[0]?.collectedAt;
-    const minutes = at ? Math.round((now - at) / 60_000) : undefined;
-    return minutes != null && minutes > LIMITS.staleMinutes
-      ? { code: "stale_diagnostics", severity: "warning", nodes: [], params: { minutes } }
-      : undefined;
-  });
+  const blind = blindFinding(input.matterDown, graph.networks[0]?.collectedAt, now, input.refreshMinutes);
+  check("matter_server_down", () => (blind?.code === "matter_server_down" ? blind : undefined));
+  // without the Matter server the diagnostics are old as well: one finding is enough
+  if (input.matterDown == null) check("stale_diagnostics", () => blind);
 
   check("router_limit", () => {
     const routers = network?.routers ?? graph.nodes.filter(isRouter).length;

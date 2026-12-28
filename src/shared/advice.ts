@@ -37,6 +37,17 @@ const de: Record<string, Advice> = {
     ],
     ok: "Keine Partitionswechsel",
   },
+  matter_server_down: {
+    title: () => "Matter-Server nicht erreichbar",
+    why: (p) =>
+      `Seit ${p.minutes} Minuten antwortet der Matter-Server nicht. ThreadFlow bekommt keine neuen Daten: Alles, was du siehst, ist der Stand von vorher. Läuft der Server gar nicht, erreichen auch andere Programme, die ihn nutzen (z. B. Home Assistant), die Geräte nicht.`,
+    steps: () => [
+      "Prüfen, ob der Matter-Server läuft, und einen Blick in sein Protokoll werfen.",
+      "Läuft er unter einer neuen Adresse: MATTER_SERVER_URL anpassen.",
+      "ThreadFlow verbindet sich von selbst wieder, sobald der Server antwortet.",
+    ],
+    ok: "Matter-Server erreichbar",
+  },
   stale_diagnostics: {
     title: (p) => `Diagnose ist ${p.minutes} Minuten alt`,
     why: () => "ThreadFlow bekommt keine frischen Daten aus dem Netz. Was du siehst, kann überholt sein.",
@@ -360,6 +371,17 @@ const en: Record<string, Advice> = {
     why: () => "The mesh formed anew; devices are unreachable for seconds to minutes each time. Frequent changes point to a leader that keeps disappearing.",
     steps: () => ["Check the events for a router that went away or restarted at that time.", "Give border routers a stable power supply."],
     ok: "No partition changes",
+  },
+  matter_server_down: {
+    title: () => "Matter server not reachable",
+    why: (p) =>
+      `The Matter server has not answered for ${p.minutes} minutes. ThreadFlow gets no new data: everything you see is from before. If the server is not running at all, other software that uses it (e.g. Home Assistant) cannot reach the devices either.`,
+    steps: () => [
+      "Check that the Matter server runs and look at its log.",
+      "If it has a new address, change MATTER_SERVER_URL.",
+      "ThreadFlow reconnects by itself as soon as the server answers.",
+    ],
+    ok: "Matter server reachable",
   },
   stale_diagnostics: {
     title: (p) => `Diagnostics are ${p.minutes} minutes old`,

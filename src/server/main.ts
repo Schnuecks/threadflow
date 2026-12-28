@@ -15,6 +15,7 @@ import { ActionError, Actions, type ActionRequest } from "./actions.ts";
 import { buildNetwork, decodeDataset } from "./network.ts";
 import { otbrActiveDataset } from "./otbr.ts";
 import { applyAddonOptions } from "./addon.ts";
+import { requestUrl } from "./web.ts";
 
 const env = process.env;
 const log = (...args: unknown[]) => console.log(new Date().toISOString(), ...args);
@@ -127,7 +128,7 @@ function safeDecode(s: string): string | undefined {
   }
 }
 
-function serveStatic(res: http.ServerResponse, urlPath: string) {
+function serveStatic(res: http.ServerResponse, urlPath: string): void {
   const decoded = safeDecode(urlPath);
   if (decoded === undefined) return json(res, 400, { error: "invalid URL encoding" });
   let file = path.join(WEB_DIR, path.normalize(decoded).replace(/^(\.\.[/\\])+/, ""));
@@ -135,7 +136,8 @@ function serveStatic(res: http.ServerResponse, urlPath: string) {
   if (!fs.existsSync(file) || fs.statSync(file).isDirectory()) file = path.join(WEB_DIR, "index.html");
   if (!fs.existsSync(file)) {
     res.writeHead(404, { "Content-Type": "text/plain" });
-    return res.end("Web client not built. Run `npm run build`.\n");
+    res.end("Web client not built. Run `npm run build`.\n");
+    return;
   }
   const ext = path.extname(file);
   res.writeHead(200, {
@@ -143,7 +145,10 @@ function serveStatic(res: http.ServerResponse, urlPath: string) {
     // Vite puts a content hash into asset names
     "Cache-Control": file.includes(`${path.sep}assets${path.sep}`) ? "public, max-age=31536000, immutable" : "no-cache",
   });
-  fs.createReadStream(file).pipe(res);
+  // the headers are out already: all that is left is to end the response
+  fs.createReadStream(file)
+    .on("error", () => res.destroy())
+    .pipe(res);
 }
 
 /** Only same-origin JSON requests may change something: a foreign page can neither send the
@@ -294,9 +299,10 @@ async function postMarker(req: http.IncomingMessage, res: http.ServerResponse) {
   }
 }
 
-const server = http.createServer((req, res) => {
-  const url = new URL(req.url ?? "/", "http://localhost");
-  if (url.pathname === "/api/markers" && req.method === "POST") return void postMarker(req, res);
+async function handle(req: http.IncomingMessage, res: http.ServerResponse): Promise<void> {
+  const url = requestUrl(req.url);
+  if (!url) return json(res, 400, { error: "invalid URL" });
+  if (url.pathname === "/api/markers" && req.method === "POST") return postMarker(req, res);
   const delMarker = /^\/api\/markers\/(\d+)$/.exec(url.pathname);
   if (delMarker && req.method === "DELETE") {
     if (!canWrite(req, res)) return;
@@ -304,12 +310,12 @@ const server = http.createServer((req, res) => {
     collector.emit("markers", history.markers(Date.now() - 14 * 24 * HOUR));
     return json(res, ok ? 200 : 404, { ok });
   }
-  if (url.pathname === "/api/actions" && req.method === "POST") return void postAction(req, res);
-  if (url.pathname === "/api/parse-code" && req.method === "POST") return void postParseCode(req, res);
+  if (url.pathname === "/api/actions" && req.method === "POST") return postAction(req, res);
+  if (url.pathname === "/api/parse-code" && req.method === "POST") return postParseCode(req, res);
   if (url.pathname === "/api/commission/check") return json(res, 200, collector.commissionChecks());
   if (url.pathname === "/api/commission/attempts") return json(res, 200, history.commissionAttempts());
-  if (url.pathname === "/api/refresh" && req.method === "POST") return void postRefresh(req, res);
-  if (url.pathname === "/api/dismiss" && (req.method === "POST" || req.method === "DELETE")) return void postDismiss(req, res);
+  if (url.pathname === "/api/refresh" && req.method === "POST") return postRefresh(req, res);
+  if (url.pathname === "/api/dismiss" && (req.method === "POST" || req.method === "DELETE")) return postDismiss(req, res);
   const replacement = /^\/api\/replacements\/([^/]+)$/.exec(url.pathname);
   if (replacement && req.method === "DELETE") {
     if (!canWrite(req, res)) return;
@@ -322,7 +328,7 @@ const server = http.createServer((req, res) => {
   if (known && (req.method === "POST" || req.method === "DELETE")) {
     const id = safeDecode(known[1]);
     if (id === undefined) return json(res, 400, { error: "invalid URL encoding" });
-    return void postKnown(req, res, id);
+    return postKnown(req, res, id);
   }
   if (url.pathname === "/api/health/acknowledge" && (req.method === "POST" || req.method === "DELETE")) {
     if (!canWrite(req, res)) return;
@@ -348,7 +354,7 @@ const server = http.createServer((req, res) => {
   }
   const fabrics = /^\/api\/nodes\/(\d+)\/fabrics$/.exec(url.pathname);
   if (fabrics)
-    return void actions.fabrics(Number(fabrics[1])).then(
+    return actions.fabrics(Number(fabrics[1])).then(
       (list) => json(res, 200, list),
       (e) => json(res, e instanceof ActionError ? e.status : 502, { error: (e as Error).message }),
     );
@@ -370,7 +376,7 @@ const server = http.createServer((req, res) => {
     case "/api/health":
       return json(res, 200, collector.health ?? null);
     case "/api/network":
-      return void getNetwork(res);
+      return getNetwork(res);
     case "/api/events": {
       res.writeHead(200, { "Content-Type": "text/event-stream", "Cache-Control": "no-store", Connection: "keep-alive" });
       const send = (type: string, data: unknown) => res.write(`event: ${type}\ndata: ${JSON.stringify(data)}\n\n`);
@@ -380,7 +386,8 @@ const server = http.createServer((req, res) => {
       if (collector.health) send("health", collector.health);
       send("markers", history.markers(Date.now() - 14 * 24 * HOUR));
       const off = collector.subscribe(send);
-      const ping = setInterval(() => res.write(": ping\n\n"), 25_000);
+      // an event rather than a comment: the page notices when it stops coming
+      const ping = setInterval(() => send("ping", {}), 25_000);
       req.on("close", () => (off(), clearInterval(ping)));
       return;
     }
@@ -389,6 +396,15 @@ const server = http.createServer((req, res) => {
     default:
       return serveStatic(res, url.pathname);
   }
+}
+
+// One request that fails must not take the server down with it
+const server = http.createServer((req, res) => {
+  handle(req, res).catch((e) => {
+    log(`${req.method} ${req.url}: ${(e as Error).message}`);
+    if (res.headersSent) res.destroy();
+    else json(res, 500, { error: "internal error" });
+  });
 });
 
 server.listen(PORT, () => {

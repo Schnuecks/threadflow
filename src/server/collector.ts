@@ -6,7 +6,7 @@
 // are never polled; their neighbor table comes from the last subscription report.
 
 import type { Graph, HealthReport, NetworkInfo, SourceStatus, SpectrumInfo } from "../shared/graph.ts";
-import { diagnose } from "./doctor.ts";
+import { blindFinding, diagnose, healthScore, LIMITS } from "./doctor.ts";
 import type { History } from "./history.ts";
 import { entityMoves, findReplacements, goneDevices, setAsideReplaced } from "./replacements.ts";
 import { buildNetwork, decodeDataset, type Dataset } from "./network.ts";
@@ -61,8 +61,25 @@ export const routerCount = (nets: DiagNetwork[]) =>
 /** Up to a tenth of the interval earlier or later, at most five minutes either way */
 export const diagJitter = (interval: number, random = Math.random()) => Math.round((random * 2 - 1) * Math.min(interval / 10, 300_000));
 
-/** Empty or suddenly much smaller than before: more likely a moment of change than the real mesh */
-export const looksIncomplete = (before: number, after: number) => after < 2 || (before >= 4 && after < before / 2);
+/** The same, plus the own border router when the diagnostics leave it out but its REST API says it routes */
+export function meshRouters(nets: DiagNetwork[], otbr?: OtbrNode): number {
+  const n = routerCount(nets);
+  if (!otbr?.rloc16 || !["router", "leader"].includes(otbr.state ?? "")) return n;
+  const rloc = parseInt(otbr.rloc16, 16);
+  return nets.some((net) => net.nodes?.some((r) => r.rloc16 === rloc)) ? n : n + 1;
+}
+
+/**
+ * Hardly anything, or much less than usual: more likely a moment of change than the real mesh.
+ * `usual` 0 means that the size of the mesh is not known yet.
+ */
+export const looksIncomplete = (usual: number, now: number) => (now < 2 ? !usual || now < usual : usual >= 4 && now < usual / 2);
+
+/**
+ * A result that looked incomplete but stays is the real mesh: a border router with a few sensors has
+ * one router. Two queries in a row settle it; when a bigger mesh is down to one router, five.
+ */
+export const staysSmall = (usual: number, now: number, queries: number) => now > 0 && queries >= (now < 2 && usual >= 4 ? 5 : 2);
 
 type Listener = (type: "graph" | "status" | "action" | "health" | "markers", data: unknown) => void;
 
@@ -75,6 +92,12 @@ export class Collector {
   private lastSnapshot = 0;
   /** The diagnostics look broken (empty or suddenly much smaller): no events and no new findings */
   private incomplete = false;
+  /** Routers in the last complete diagnostics (0 = not known yet), and incomplete ones in a row since */
+  private usualRouters: number;
+  private smallInARow = 0;
+  /** Since when the Matter server cannot be reached */
+  private matterDownSince: number | undefined;
+  private readonly startedAt = Date.now();
   /** Routers that answered the diagnostics lately, by RLOC16 */
   private recentRouters = new Map<number, NonNullable<TopologyInput["recentRouters"]>[number] & { at: number }>();
   status: SourceStatus;
@@ -100,6 +123,7 @@ export class Collector {
 
   constructor(opts: CollectorOptions) {
     this.opts = opts;
+    this.usualRouters = opts.history.lastRouters();
     this.status = { matterServer: { connected: false }, borderRouter: { connected: false }, actions: opts.actions };
   }
 
@@ -165,7 +189,12 @@ export class Collector {
   }
 
   emit(type: "graph" | "status" | "action" | "health" | "markers", data: unknown) {
-    for (const fn of this.listeners) fn(type, data);
+    for (const fn of this.listeners)
+      try {
+        fn(type, data);
+      } catch (e) {
+        this.opts.log(`Event ${type}: ${(e as Error).message}`);
+      }
   }
 
   private setStatus(patch: Partial<SourceStatus>) {
@@ -340,13 +369,29 @@ export class Collector {
         otbr: this.otbr,
         pending: this.pending && this.pending.at > Date.now() - 60_000 ? this.pending : undefined,
       });
+      const now = Date.now();
+      const down = this.matterDownSince != null ? Math.floor((now - this.matterDownSince) / 60_000) : 0;
+      const matterDown = down >= LIMITS.matterDownMinutes ? down : undefined;
       // Half a mesh would look like outages, a split network and a lonely border router: keep the
-      // last findings until the diagnostics are complete again
-      if (this.incomplete) {
-        if (this.health) {
-          this.health = { ...this.health, incomplete: true };
-          this.emit("health", this.health);
-        }
+      // last findings until the diagnostics are complete again, but say so when it takes long
+      if (this.incomplete || !this.graph.nodes.length) {
+        // a mesh known from before that does not show up after a restart is overdue as well
+        const blind = blindFinding(matterDown, this.lastSnapshot || (this.usualRouters ? this.startedAt : undefined), now, this.opts.diagRefresh / 60_000);
+        if (!this.health && !blind) return;
+        const kept = (this.health?.findings ?? []).filter((f) => f.code !== "matter_server_down" && f.code !== "stale_diagnostics");
+        const findings = blind ? [blind, ...kept] : kept;
+        this.health = {
+          events: [],
+          observedSince: this.opts.history.since(),
+          persistent: this.opts.history.persistent,
+          ...this.health,
+          score: healthScore(findings),
+          findings,
+          passed: (this.health?.passed ?? []).filter((c) => c !== blind?.code),
+          incomplete: this.incomplete,
+          builtAt: now,
+        };
+        this.emit("health", this.health);
         return;
       }
       const collectedAt = this.graph.networks[0]?.collectedAt ?? 0;
@@ -368,6 +413,8 @@ export class Collector {
         omrChanges: [...history.counts("omr", since).values()].reduce((a, b) => a + b, 0),
         partitionChanges: [...history.counts("partition", since).values()].reduce((a, b) => a + b, 0),
         borderRouterApi: this.status.borderRouter.connected,
+        matterDown,
+        refreshMinutes: this.opts.diagRefresh / 60_000,
         spectrum: this.opts.spectrum?.(this.dataset?.channelMask, this.dataset?.channel),
         dismissed: history.dismissed(),
         known: new Set(this.graph.nodes.filter((n) => n.known && (!n.known.until || n.known.until > Date.now())).map((n) => n.id)),
@@ -448,6 +495,7 @@ export class Collector {
         (event, data) => this.onEvent(event, data),
         () => {
           this.opts.log(`Matter server ${url}: connection lost`);
+          this.matterDownSince ??= Date.now();
           this.setStatus({ matterServer: { url, connected: false, error: "connection lost" } });
         },
       );
@@ -544,14 +592,15 @@ export class Collector {
     this.busy = true;
     try {
       const matter = await this.connectMatter();
+      this.matterDownSince = undefined;
+      if (!this.status.matterServer.connected) this.setStatus({ matterServer: this.serverStatus(matter) });
       this.borderRouters = await matter.command<BorderRouter[]>("get_thread_border_routers").catch(() => this.borderRouters);
       const radio = Date.now() - this.lastRadio >= this.opts.diagRefresh + this.jitter;
-      const before = routerCount(this.diagnostics);
       // First start: show what the Matter server has cached right away; the fresh query over the
       // radio takes a minute or more
       if (radio && !this.diagnostics.length) {
         this.diagnostics = await this.readDiagnostics(matter, false);
-        this.incomplete = routerCount(this.diagnostics) < 2;
+        this.incomplete = looksIncomplete(this.usualRouters, routerCount(this.diagnostics));
         // without the addresses Matter routers cannot be matched to their entry in the diagnostics,
         // they would show up as anonymous routers plus separate devices for a minute
         await this.readAddresses(matter);
@@ -566,12 +615,15 @@ export class Collector {
         // An empty or suddenly much smaller mesh is often a moment of change (border router
         // restarting, channel switch, partition merge): ask again in a minute instead of showing
         // the gap until the next regular refresh
-        const after = routerCount(this.diagnostics);
-        this.incomplete = looksIncomplete(before, after);
+        const routers = meshRouters(this.diagnostics, this.otbr);
+        this.incomplete = looksIncomplete(this.usualRouters, routers) && !staysSmall(this.usualRouters, routers, ++this.smallInARow);
         if (this.incomplete) {
-          this.opts.log(`Diagnostics show ${after} router(s) (before ${before}), asking again in a minute`);
+          this.opts.log(`Diagnostics show ${routers} router(s) (usually ${this.usualRouters || "unknown"}), asking again in a minute`);
           this.lastRadio = Date.now() - this.opts.diagRefresh + RETRY_AFTER;
           this.jitter = 0;
+        } else {
+          this.usualRouters = routers;
+          this.smallInARow = 0;
         }
       }
       await this.findBorderRouter();
@@ -579,14 +631,19 @@ export class Collector {
     } catch (e) {
       const error = (e as Error).message;
       if (this.status.matterServer.error !== error) this.opts.log(error);
+      this.matterDownSince ??= Date.now();
       this.setStatus({ matterServer: { ...this.status.matterServer, connected: false, error } });
+      // nothing new to draw, but the diagnosis has to say that it is blind
+      this.examine();
     } finally {
       this.busy = false;
     }
   }
 
   private async readDiagnostics(matter: MatterClient, fresh: boolean): Promise<DiagNetwork[]> {
-    const cached = await matter.command<DiagNetwork | DiagNetwork[]>("get_thread_diagnostics").catch(() => []);
+    const cached = await matter.command<DiagNetwork | DiagNetwork[]>("get_thread_diagnostics").catch(() => undefined);
+    // no answer is not an empty mesh; the findings say when the data gets old
+    if (!cached) return this.diagnostics;
     const nets = (Array.isArray(cached) ? cached : [cached]).filter((n) => n?.extPanIdHex);
     if (!fresh) return nets.length ? nets : this.diagnostics;
     const out: DiagNetwork[] = [];
@@ -606,7 +663,6 @@ export class Collector {
     return out;
   }
 
-  /** Neighbor tables and addresses of the Thread devices that are awake */
   /** IPv6 addresses of all Thread devices from the Matter server's cache: no radio traffic */
   private async readAddresses(matter: MatterClient) {
     await Promise.all(
@@ -623,6 +679,7 @@ export class Collector {
     );
   }
 
+  /** Neighbor tables and addresses of the Thread devices that are awake */
   private async readNodes(matter: MatterClient) {
     for (const n of this.nodes.values()) {
       if (!isThreadNode(n) || !n.available) continue;

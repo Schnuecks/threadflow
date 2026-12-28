@@ -34,7 +34,8 @@ test("rename writes the trimmed NodeLabel and checks its length in bytes", () =>
 
 test("interview and ping", () => {
   assert.equal(plan({ action: "interview", nodeId: 16 }, lamp).command, "interview_node");
-  refused(() => plan({ action: "interview", nodeId: 21 }, gone));
+  // a hung Matter session shows up as unreachable; reading the device again is the way out of it
+  assert.equal(plan({ action: "interview", nodeId: 21 }, gone).command, "interview_node");
   assert.deepEqual(plan({ action: "ping", nodeId: 16 }, lamp).args, { node_id: 16, attempts: 3 });
 });
 

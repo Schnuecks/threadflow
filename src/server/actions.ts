@@ -117,7 +117,6 @@ export function toParsedCode(r: any): ParsedCode {
   return { type: "manual", vendorId: r?.vendor_id, productId: r?.product_id, count: 1 };
 }
 
-/** Check a request against the node it targets; returns the arguments for the Matter server */
 /**
  * What went wrong while commissioning, from the Matter server's message: its own reason is often
  * just "other". The answer decides what the user is told to do next.
@@ -132,7 +131,10 @@ export function commissionReason(message: string, reason?: string): string {
   return reason ?? "other";
 }
 
-/** `replaced`: the node is the old device of a recorded swap (only then can it be removed) */
+/**
+ * Check a request against the node it targets; returns the arguments for the Matter server.
+ * `replaced`: the node is the old device of a recorded swap (only then can it be removed).
+ */
 export function plan(
   req: ActionRequest,
   node: MatterNode | undefined,
@@ -163,7 +165,8 @@ export function plan(
       return { command: "write_attribute", args: { node_id, attribute_path: "0/40/5", value: label }, timeout: 30_000, detail: label };
     }
     case "interview":
-      if (!node.available) throw new ActionError("the device is not reachable");
+      // also for a device listed as unreachable: a hung session is what this is for, and the Matter
+      // server says so itself when the device does not answer
       return { command: "interview_node", args: { node_id }, timeout: 300_000 };
     case "remove_fabric": {
       const own = ownFabricIndex(node);

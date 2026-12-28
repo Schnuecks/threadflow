@@ -183,7 +183,12 @@ export function channelsFromEnv(env: Env): Channel[] {
   return out;
 }
 
-const key = (f: Finding) => `${f.code}|${[...f.nodes].sort().join(",")}`;
+/**
+ * What makes two findings the same problem: the code and the device it is about, which comes first in
+ * `nodes`. The others (cut-off routers, the current parent) change without it being a new problem.
+ * Interference is one finding for the whole mesh.
+ */
+const key = (f: Finding) => `${f.code}|${f.code === "interference" ? "" : (f.nodes[0] ?? "")}`;
 
 /**
  * Sends a message when a finding of at least the given severity has lasted `settle` ms, and again
