@@ -6,6 +6,9 @@ import * as THREE from "three";
 import { UnrealBloomPass } from "three/examples/jsm/postprocessing/UnrealBloomPass.js";
 import type { ForceGraph3DInstance } from "3d-force-graph";
 
+/** The system asks for less motion: nothing turns, pulses or flies on its own */
+export const calm = matchMedia("(prefers-reduced-motion: reduce)").matches;
+
 type Animated = (t: number, dt: number) => void;
 const animations = new Set<Animated>();
 let last = performance.now();
@@ -68,7 +71,7 @@ export function halo(color: string, scale: number, opacity = 0.55) {
 // ---------- Bloom ----------
 
 let bloom: UnrealBloomPass | undefined;
-const BLOOM_STRENGTH = 0.7;
+const BLOOM_STRENGTH = 0.4;
 
 export function setupBloom(fg: ForceGraph3DInstance) {
   bloom = new UnrealBloomPass(new THREE.Vector2(innerWidth, innerHeight), BLOOM_STRENGTH, 0.35, 0.5);
@@ -117,9 +120,10 @@ export function starfield(scene: THREE.Scene) {
     new THREE.PointsMaterial({ size: 2, sizeAttenuation: false, vertexColors: true, fog: false, depthWrite: false }),
   );
   scene.add(stars);
-  animate((_t, dt) => {
-    stars.rotation.y += dt * 0.004;
-  });
+  if (!calm)
+    animate((_t, dt) => {
+      stars.rotation.y += dt * 0.004;
+    });
   return stars;
 }
 
@@ -167,9 +171,9 @@ export function layerRings(scene: THREE.Scene, layers: { y: number; color: strin
   let target = 1;
   let scale = 1;
   animate((_t, dt) => {
-    rings.forEach((r, i) => (r.obj.rotation.y += dt * (i % 2 ? -0.05 : 0.04)));
+    if (!calm) rings.forEach((r, i) => (r.obj.rotation.y += dt * (i % 2 ? -0.05 : 0.04)));
     if (Math.abs(target - scale) > 0.001) {
-      scale += (target - scale) * Math.min(1, dt * 2.5);
+      scale = calm ? target : scale + (target - scale) * Math.min(1, dt * 2.5);
       group.scale.setScalar(scale);
     }
   });
@@ -217,8 +221,9 @@ export function shockwave(scene: THREE.Scene, color: string) {
 
 // ---------- Idle rotation ----------
 
-/** Turn the camera slowly around the mesh after a while without input */
-export function idleRotation(fg: ForceGraph3DInstance, el: HTMLElement, afterSeconds = 25) {
+/** Turn the camera slowly around the mesh after a while without input, as long as `wanted` */
+export function idleRotation(fg: ForceGraph3DInstance, el: HTMLElement, wanted: () => boolean, afterSeconds = 25) {
+  if (calm) return;
   const controls = fg.controls() as { autoRotate?: boolean; autoRotateSpeed?: number };
   let lastInput = performance.now();
   const wake = () => {
@@ -229,6 +234,6 @@ export function idleRotation(fg: ForceGraph3DInstance, el: HTMLElement, afterSec
   addEventListener("keydown", wake);
   controls.autoRotateSpeed = 0.35;
   animate(() => {
-    if (!controls.autoRotate && performance.now() - lastInput > afterSeconds * 1000) controls.autoRotate = true;
+    controls.autoRotate = wanted() && performance.now() - lastInput > afterSeconds * 1000;
   });
 }

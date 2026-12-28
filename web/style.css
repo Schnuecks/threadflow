@@ -8,13 +8,16 @@
   --edge-strong: rgba(150, 175, 230, 0.26);
   --text: #eef2ff;
   --muted: #8892ad;
-  --faint: #5b6480;
+  --faint: #7f89a6;
   --accent: #38e1c6;
   --accent-2: #8b7bff;
   --accent-grad: linear-gradient(120deg, #38e1c6, #7aa2ff 55%, #8b7bff);
   --border-router: #ffb547;
-  --matter: #38e1c6;
-  --thread: #7aa2ff;
+  /* devices by what they do in the mesh */
+  --router: #38e1c6;
+  --device: #5b8dff;
+  --sleepy: #a273ff;
+  --other: #b9c3da;
   --good: #3ddc84;
   --fair: #ffb020;
   --poor: #ff5a6a;
@@ -34,6 +37,11 @@
   box-sizing: border-box;
 }
 
+/* whatever display value the element has otherwise */
+[hidden] {
+  display: none !important;
+}
+
 html,
 body {
   margin: 0;
@@ -45,6 +53,40 @@ body {
 #graph {
   position: fixed;
   inset: 0;
+}
+
+/* Names of the devices, placed by labels.ts */
+.names {
+  position: fixed;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.names span {
+  position: absolute;
+  left: 0;
+  top: 0;
+  opacity: 0;
+  color: #c6cfe6;
+  font-size: 11px;
+  font-weight: 500;
+  line-height: 14px;
+  white-space: nowrap;
+  text-shadow: 0 0 3px var(--bg), 0 0 6px var(--bg), 0 1px 2px var(--bg);
+  transition: opacity 0.25s;
+  will-change: transform;
+}
+
+.names .strong {
+  color: var(--text);
+  font-size: 12.5px;
+  line-height: 16px;
+}
+
+:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
 }
 
 /* Edges darken a little so the glass reads well over bright parts of the scene */
@@ -286,6 +328,10 @@ button.brand:hover svg {
   background: rgba(56, 225, 198, 0.12);
 }
 
+#search:placeholder-shown {
+  text-overflow: ellipsis;
+}
+
 #search::placeholder {
   color: var(--faint);
 }
@@ -471,10 +517,6 @@ kbd {
   cursor: pointer;
   white-space: nowrap;
   transition: border-color 0.2s, background 0.2s;
-}
-
-.health[hidden] {
-  display: none;
 }
 
 .health:hover {
@@ -935,7 +977,7 @@ kbd {
 .notices {
   position: fixed;
   z-index: 2;
-  top: 82px;
+  top: calc(var(--bar, 70px) + 12px);
   left: 50%;
   transform: translateX(-50%);
   display: flex;
@@ -963,10 +1005,6 @@ kbd {
   font-size: 13px;
 }
 
-.lost-chip[hidden] {
-  display: none;
-}
-
 .lost-chip > .icon {
   color: var(--poor);
 }
@@ -985,10 +1023,6 @@ kbd {
   font-size: 13px;
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
-}
-
-.pending-chip[hidden] {
-  display: none;
 }
 
 .pending-chip .icon {
@@ -1011,10 +1045,6 @@ kbd {
   font-size: 13px;
   white-space: nowrap;
   animation: pop 0.22s cubic-bezier(0.2, 0.8, 0.2, 1);
-}
-
-.focus-chip[hidden] {
-  display: none;
 }
 
 .focus-chip b {
@@ -1079,14 +1109,14 @@ kbd {
 
 .summary {
   background: rgba(10, 14, 26, 0.74);
-  top: 82px;
+  top: calc(var(--bar, 70px) + 12px);
   left: 14px;
   width: 280px;
 }
 
 .stats {
   display: grid;
-  grid-template-columns: repeat(3, 1fr);
+  grid-template-columns: repeat(3, auto);
   gap: 8px;
   margin-bottom: 18px;
 }
@@ -1116,8 +1146,9 @@ kbd {
 .stat span {
   color: var(--muted);
   font-size: 10px;
-  letter-spacing: 0.1em;
+  letter-spacing: 0.02em;
   text-transform: uppercase;
+  white-space: nowrap;
 }
 
 .stat.bad b {
@@ -1182,6 +1213,13 @@ h3::after {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+/* both ends of a link, one below the other */
+.rows .pair {
+  display: grid;
+  min-width: 0;
+  line-height: 1.35;
 }
 
 .rows .val {
@@ -1277,7 +1315,7 @@ h3::after {
 
 .panel {
   background: var(--glass-strong);
-  top: 82px;
+  top: calc(var(--bar, 70px) + 12px);
   right: 14px;
   bottom: 14px;
   width: 370px;
@@ -1405,24 +1443,58 @@ dd {
   bottom: 14px;
   display: flex;
   flex-wrap: wrap;
-  gap: 14px;
+  gap: 6px 14px;
+  max-width: calc(100vw - 28px);
   padding: 9px 16px;
-  border-radius: 999px;
+  border-radius: 18px;
   color: var(--muted);
   font-size: 12px;
 }
 
-.legend span {
+.legend span,
+.legend-items span {
   display: inline-flex;
   align-items: center;
 }
 
-.legend i {
+.legend i,
+.legend-items i {
   display: inline-block;
   width: 16px;
   height: 3px;
   border-radius: 2px;
   margin-right: 7px;
+  background: currentColor;
+  box-shadow: 0 0 8px currentColor;
+}
+
+.legend i.dot,
+.legend-items i.dot {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+}
+
+.legend i.ring,
+.legend-items i.ring {
+  width: 16px;
+  height: 7px;
+  border: 1.5px solid currentColor;
+  border-radius: 50%;
+  background: none;
+  box-shadow: none;
+}
+
+/* leaves the panel its column */
+#panel:not([hidden]) ~ .legend {
+  max-width: calc(100vw - 370px - 42px);
+}
+
+
+@media (max-width: 1700px) {
+  .legend .hint {
+    display: none;
+  }
 }
 
 .legend .hint {
@@ -1700,30 +1772,105 @@ dd {
   }
 }
 
+.small-only,
+.summary .sources,
+#overview {
+  display: none;
+}
+
+/* The sources move from the bar into the overview */
+@media (max-width: 1000px) {
+  .brand > span,
+  .health > span,
+  .bar .sources {
+    display: none;
+  }
+  .health {
+    padding-right: 6px;
+  }
+  .summary .sources {
+    display: flex;
+    margin-top: 16px;
+    padding: 0;
+  }
+  .summary .chip > span {
+    display: inline;
+  }
+}
+
+@media (hover: none) {
+  kbd {
+    display: none;
+  }
+}
+
+/* Two rows: network, diagnosis and adding devices, then search and tools */
 @media (max-width: 760px) {
   .bar {
     flex-wrap: wrap;
+    gap: 8px;
     top: 10px;
     left: 10px;
     right: 10px;
+    padding: 8px 10px;
+  }
+  .network {
+    flex: 1 1 0;
+  }
+  #add {
+    order: 1;
   }
   .search {
-    flex: 1 1 100%;
-    order: 5;
+    flex: 1 1 90px;
+    order: 2;
+    min-width: 90px;
     margin-left: 0;
   }
-  .sources,
+  .search-results {
+    max-width: calc(100vw - 40px);
+  }
+  .tools {
+    order: 3;
+  }
+  .tool {
+    padding: 6px 10px;
+  }
+  #overview {
+    display: inline-flex;
+  }
+  /* smaller text makes iOS zoom in on the field */
+  #search {
+    padding-right: 12px;
+    font-size: 16px;
+  }
   .summary,
   .legend {
     display: none;
   }
-  .panel {
+  .panel,
+  .summary {
     top: auto;
     left: 10px;
     right: 10px;
-    bottom: 10px;
+    bottom: max(10px, env(safe-area-inset-bottom));
     width: auto;
     max-height: 58vh;
+    overflow-y: auto;
+    background: rgba(10, 14, 26, 0.94);
+  }
+  .overview .summary,
+  .small-only {
+    display: block;
+  }
+  .small-only h3 {
+    margin-top: 18px;
+  }
+  .legend-items {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px 16px;
+    color: var(--muted);
+    font-size: 12px;
   }
 }
 
@@ -1735,7 +1882,6 @@ dd {
 .finding.known .sev { color: var(--faint); }
 .note.known { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; border-color: var(--faint); }
 .note.known .btn { margin-left: auto; }
-.known-form[hidden] { display: none; }
 .known-form { display: grid; grid-template-columns: 1fr auto auto; gap: 8px; align-items: center; margin: 0 0 14px; }
 .known-form p { grid-column: 1 / -1; margin: 0; }
 .known-form input, .known-form select { min-width: 0; }
@@ -1772,7 +1918,6 @@ dd {
   backdrop-filter: blur(14px);
   font-size: 13px;
 }
-.whatif[hidden] { display: none; }
 .whatif header { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; }
 .whatif header svg { width: 16px; height: 16px; color: var(--poor); flex: none; }
 .whatif header .muted { flex: 1; }
