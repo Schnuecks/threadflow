@@ -277,3 +277,45 @@ test("a router's neighbour table names its children, also those missing from the
   // the weaker of what both sides report
   assert.equal(l?.rssi, -65);
 });
+
+test("two Thread networks using the same RLOC16 stay apart", () => {
+  const net = (extPanIdHex: string, ext: string): DiagNetwork => ({
+    networkName: extPanIdHex,
+    extPanIdHex,
+    collectedAt: 1,
+    nodes: [{ extMacAddress: ext, rloc16: 0x0400, leaderData: { partitionId: 1, leaderRouterId: 1 }, route64: route([[2, 3, 3]]) }],
+  });
+  const A = "1111222233334444";
+  const B = "5555666677778888";
+  // a sensor that only knows its parent by RLOC16; it says which network it is in
+  const sensor = (node_id: number, pan: string): MatterNode => ({
+    node_id,
+    available: true,
+    attributes: { "0/53/1": 2, "0/53/4": BigInt(`0x${pan}`), "0/40/5": `Sensor ${node_id}`, "0/53/7": [neighbor(0x99n, 0x0400, -70)] },
+  });
+  const g = buildGraph({
+    diagnostics: [net(A, "AAAAAAAAAAAAAA01"), net(B, "BBBBBBBBBBBBBB01")],
+    borderRouters: [],
+    nodes: [sensor(1, A), sensor(2, B)],
+    addresses: new Map(),
+    // the own border router did not answer; it is router 2 in network A, not in B
+    knownRouters: [{ extAddress: "AAAAAAAAAAAAAA02", rloc16: 0x0800, network: A.toLowerCase() }],
+  });
+  const parent = (matterNodeId: number) => {
+    const id = g.nodes.find((n) => n.matterNodeId === matterNodeId)!.id;
+    return g.links.filter((l) => l.source === id || l.target === id).map((l) => (l.source === id ? l.target : l.source));
+  };
+  assert.deepEqual(parent(1), ["AAAAAAAAAAAAAA01"]);
+  assert.deepEqual(parent(2), ["BBBBBBBBBBBBBB01"]);
+  assert.equal(g.nodes.find((n) => n.id === "AAAAAAAAAAAAAA02")?.network, A);
+  assert.ok(g.nodes.some((n) => n.id === `router:${B}:2`));
+});
+
+test("a hung device without a known address is recognised by its radio", () => {
+  const lamp = nodes.map((n) => (n.node_id === 5 ? { ...n, available: false } : n));
+  const build = (knownIds?: Map<number, string>) => buildGraph({ diagnostics, borderRouters: [], nodes: lamp, addresses: new Map([[6, ["fd00::b"]]]), knownIds });
+  const found = build(new Map([[5, EXT_LAMP]])).nodes.filter((n) => n.matterNodeId === 5);
+  assert.deepEqual(found.map((n) => [n.id, n.available, n.threadAlive]), [[EXT_LAMP, false, true]]);
+  // never seen before: stays on its own
+  assert.equal(build().nodes.find((n) => n.matterNodeId === 5)?.id, "matter:5");
+});

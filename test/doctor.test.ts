@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { compareVersions, diagnose, freeWifi, singlePoints, wifiOverlap, type DoctorInput } from "../src/server/doctor.ts";
+import { compareVersions, currentNoteKey, diagnose, freeWifi, healthScore, noteKey, singlePoints, wifiOverlap, type DoctorInput } from "../src/server/doctor.ts";
 import { Collector } from "../src/server/collector.ts";
 import { History } from "../src/server/history.ts";
 import type { Graph, GraphNode, HealthReport, NetworkInfo } from "../src/shared/graph.ts";
@@ -458,4 +458,29 @@ test("the collector reports a lost Matter server, also while the diagnostics are
   c.examine();
   assert.deepEqual(found(c), before);
   assert.equal(c.health!.score, score);
+});
+
+test("a note stays done when only its measured values move", () => {
+  assert.equal(noteKey("quieter_channel", { current: 15, currentP90: -60, best: 25, bestP90: -90, gain: 30 }), noteKey("quieter_channel", { current: 15, currentP90: -64, best: 20, bestP90: -88, gain: 24 }));
+  assert.notEqual(noteKey("quieter_channel", { current: 15 }), noteKey("quieter_channel", { current: 20 }));
+  assert.equal(noteKey("asymmetric", { count: 2 }), noteKey("asymmetric", { count: 5 }));
+  // anything else still makes it another note
+  assert.notEqual(noteKey("low_battery", { percent: 10 }), noteKey("low_battery", { percent: 5 }));
+});
+
+test("notes marked as done by an earlier version stay done", () => {
+  const h = new History(undefined);
+  h.setDismissed('asymmetric|{"count":3}', true);
+  h.setDismissed('wifi_overlap|{"channel":15}', true);
+  new Collector({ diagRefresh: 300_000, poll: 60_000, actions: true, history: h, log: () => {} });
+  assert.deepEqual([...h.dismissed()].sort(), ["asymmetric|{}", 'wifi_overlap|{"channel":15}']);
+  assert.equal(currentNoteKey("no key at all"), "no key at all");
+});
+
+test("the Wi-Fi hint only comes up when a usual Wi-Fi channel is affected, and costs nothing", () => {
+  const wifi = (channel: number) =>
+    diagnose(input({ network: { dataset: { channel }, partitions: [], omrPrefixes: [], borderRouters: [] } as unknown as NetworkInfo })).findings.find((f) => f.code === "wifi_overlap");
+  assert.equal(wifi(26), undefined);
+  assert.ok(wifi(15));
+  assert.equal(healthScore([wifi(15)!]), 100);
 });

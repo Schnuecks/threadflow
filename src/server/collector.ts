@@ -6,7 +6,7 @@
 // are never polled; their neighbor table comes from the last subscription report.
 
 import type { Graph, HealthReport, NetworkInfo, SourceStatus, SpectrumInfo } from "../shared/graph.ts";
-import { blindFinding, diagnose, healthScore, LIMITS } from "./doctor.ts";
+import { blindFinding, currentNoteKey, diagnose, healthScore, LIMITS } from "./doctor.ts";
 import type { History } from "./history.ts";
 import { entityMoves, findReplacements, goneDevices, setAsideReplaced } from "./replacements.ts";
 import { buildNetwork, decodeDataset, type Dataset } from "./network.ts";
@@ -15,7 +15,7 @@ import { otbrActiveDataset, otbrNode, otbrPending, type OtbrNode, type PendingCh
 import { commissionChecks, meshSnapshot } from "./commissioning.ts";
 import { updatesFor, type Firmware } from "./firmware.ts";
 import type { RadioFirmware } from "./radio.ts";
-import { buildGraph, isThreadNode, trafficRate, type BorderRouter, type DiagNetwork, type MatterNode, type TopologyInput, type TrafficSample } from "./topology.ts";
+import { buildGraph, hex, isThreadNode, trafficRate, type BorderRouter, type DiagNetwork, type MatterNode, type TopologyInput, type TrafficSample } from "./topology.ts";
 
 export interface CollectorOptions {
   /** Fixed Matter server URL; without it the usual places are tried */
@@ -66,7 +66,8 @@ export function meshRouters(nets: DiagNetwork[], otbr?: OtbrNode): number {
   const n = routerCount(nets);
   if (!otbr?.rloc16 || !["router", "leader"].includes(otbr.state ?? "")) return n;
   const rloc = parseInt(otbr.rloc16, 16);
-  return nets.some((net) => net.nodes?.some((r) => r.rloc16 === rloc)) ? n : n + 1;
+  const own = nets.filter((net) => !otbr.extPanId || hex(net.extPanIdHex) === hex(otbr.extPanId));
+  return own.some((net) => net.nodes?.some((r) => r.rloc16 === rloc)) ? n : n + 1;
 }
 
 /**
@@ -98,8 +99,8 @@ export class Collector {
   /** Since when the Matter server cannot be reached */
   private matterDownSince: number | undefined;
   private readonly startedAt = Date.now();
-  /** Routers that answered the diagnostics lately, by RLOC16 */
-  private recentRouters = new Map<number, NonNullable<TopologyInput["recentRouters"]>[number] & { at: number }>();
+  /** Routers that answered the diagnostics lately, by network and RLOC16 */
+  private recentRouters = new Map<string, NonNullable<TopologyInput["recentRouters"]>[number] & { at: number }>();
   status: SourceStatus;
 
   private matter: MatterClient | undefined;
@@ -124,6 +125,13 @@ export class Collector {
   constructor(opts: CollectorOptions) {
     this.opts = opts;
     this.usualRouters = opts.history.lastRouters();
+    // notes marked as done by an earlier version, whose keys held more than what makes them the same
+    for (const key of opts.history.dismissed()) {
+      const now = currentNoteKey(key);
+      if (now === key) continue;
+      opts.history.setDismissed(key, false);
+      opts.history.setDismissed(now, true);
+    }
     this.status = { matterServer: { connected: false }, borderRouter: { connected: false }, actions: opts.actions };
   }
 
@@ -262,7 +270,7 @@ export class Collector {
         // the own border router, also when it is attached as a child and missing from the diagnostics
         knownRouters:
           this.otbr?.extAddress && this.otbr.rloc16 && ["router", "leader", "child"].includes(this.otbr.state ?? "")
-            ? [{ extAddress: this.otbr.extAddress, rloc16: parseInt(this.otbr.rloc16, 16) }]
+            ? [{ extAddress: this.otbr.extAddress, rloc16: parseInt(this.otbr.rloc16, 16), network: this.otbr.extPanId }]
             : [],
         recentRouters: [...this.recentRouters.values()],
         knownIds: this.opts.history.matterIds(),
@@ -459,7 +467,7 @@ export class Collector {
     const now = Date.now();
     for (const n of this.graph.nodes)
       if (!n.silent && n.counters && n.extAddress && n.rloc16 != null && (n.role === "router" || n.role === "leader"))
-        this.recentRouters.set(n.rloc16, { extAddress: n.extAddress, rloc16: n.rloc16, name: n.name, kind: n.kind, matterNodeId: n.matterNodeId, at: now });
+        this.recentRouters.set(`${n.network}|${n.rloc16}`, { extAddress: n.extAddress, rloc16: n.rloc16, network: n.network, name: n.name, kind: n.kind, matterNodeId: n.matterNodeId, at: now });
     for (const [k, v] of this.recentRouters) if (now - v.at > 3600_000) this.recentRouters.delete(k);
   }
 

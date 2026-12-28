@@ -91,17 +91,47 @@ const WEIGHT: Record<Severity, number> = { critical: 18, warning: 6, info: 1 };
 /** One device costs at most this much, however many findings it has; mesh-wide problems count in full */
 export const DEVICE_CAP = 18;
 
+/** General hints about things ThreadFlow cannot see: worth knowing, but nothing is wrong with the mesh */
+const HINTS = new Set(["wifi_overlap"]);
+
 /** Health score: known problems are free, findings about a single device are capped per device */
 export function healthScore(findings: Finding[]): number {
   const perDevice = new Map<string, number>();
   let mesh = 0;
   for (const f of findings) {
-    if (f.known) continue;
+    if (f.known || HINTS.has(f.code)) continue;
     if (f.nodes.length === 1) perDevice.set(f.nodes[0], (perDevice.get(f.nodes[0]) ?? 0) + WEIGHT[f.severity]);
     else mesh += WEIGHT[f.severity];
   }
   const devices = [...perDevice.values()].reduce((a, w) => a + Math.min(w, DEVICE_CAP), 0);
   return Math.max(0, Math.round(100 - mesh - devices));
+}
+
+/**
+ * What changes in a note without making it another one: measured values and counts that go up and
+ * down. Marked as done, it stays done until the rest changes.
+ */
+const VOLATILE: Record<string, string[]> = {
+  asymmetric: ["count"],
+  pending_change: ["minutes"],
+  router_limit: ["routers"],
+  // the answer was "I stay on this channel"
+  quieter_channel: ["currentP90", "best", "bestP90", "gain", "leader", "leaderVendor"],
+};
+
+/** Identifies the content of a note, to mark it as done */
+export function noteKey(code: string, params: Finding["params"] = {}): string {
+  return `${code}|${JSON.stringify(Object.fromEntries(Object.entries(params).filter(([k]) => !VOLATILE[code]?.includes(k))))}`;
+}
+
+/** The same for a key stored earlier, which may still hold values that no longer belong in it */
+export function currentNoteKey(key: string): string {
+  const at = key.indexOf("|");
+  try {
+    return noteKey(key.slice(0, at), JSON.parse(key.slice(at + 1)));
+  } catch {
+    return key;
+  }
 }
 
 const isRouter = (n: GraphNode) => n.role === "router" || n.role === "leader";
@@ -127,10 +157,13 @@ export function wifiOverlap(threadChannel: number): { overlap: number[]; adjacen
   return { overlap, adjacent };
 }
 
-/** Of the usual non-overlapping Wi-Fi channels 1, 6 and 11, those that stay clear of a Thread channel */
+/** The usual Wi-Fi channels on 2.4 GHz: they do not overlap each other */
+const USUAL_WIFI = [1, 6, 11];
+
+/** Of the usual Wi-Fi channels, those that stay clear of a Thread channel */
 export function freeWifi(threadChannel: number): number[] {
   const { overlap, adjacent } = wifiOverlap(threadChannel);
-  return [1, 6, 11].filter((w) => !overlap.includes(w) && !adjacent.includes(w));
+  return USUAL_WIFI.filter((w) => !overlap.includes(w) && !adjacent.includes(w));
 }
 
 /** Compare version strings numerically part by part (1.10.0 > 1.9.2) */
@@ -268,7 +301,8 @@ export function diagnose(input: DoctorInput): { score: number; findings: Finding
     if (ch == null) return undefined;
     const { overlap, adjacent } = wifiOverlap(ch);
     const all = [...overlap, ...adjacent].sort((a, b) => a - b);
-    return all.length
+    // Wi-Fi is mostly found on 1, 6 and 11. On a channel clear of all three there is nothing to say.
+    return freeWifi(ch).length < USUAL_WIFI.length
       ? { code: "wifi_overlap", severity: "info", nodes: [], params: { channel: ch, wifi: all.join(", "), free: freeWifi(ch).join(", ") } }
       : undefined;
   });
@@ -554,7 +588,7 @@ export function diagnose(input: DoctorInput): { score: number; findings: Finding
   findings.sort((a, b) => order[a.severity] - order[b.severity]);
   for (const f of findings) {
     if (f.severity !== "info") continue;
-    f.key = `${f.code}|${JSON.stringify(f.params ?? {})}`;
+    f.key = noteKey(f.code, f.params);
     if (input.dismissed?.has(f.key)) {
       f.known = true;
       f.dismissed = true;

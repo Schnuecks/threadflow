@@ -1086,15 +1086,33 @@ async function runAction(body: {
   fabricIndex?: number;
   confirm?: string;
 }): Promise<(ActionRecord & { window?: CommissioningWindow }) | undefined> {
+  const r = await request("POST", "api/actions", body);
+  if (r.ok) toast(`${actionLabel(body.action)}: ${t.done}${r.body.detail && body.action === "ping" ? ` (${r.body.detail})` : ""}`, true);
+  else toast(`${actionLabel(body.action)}: ${r.error}`, false);
+  return r.ok ? r.body : undefined;
+}
+
+/** Ask the server for a change. Never throws: without an answer there is a text saying so. */
+async function request(method: "POST" | "DELETE", url: string, body: object = {}): Promise<{ ok: true; body: any } | { ok: false; error: string }> {
   try {
-    const res = await fetch("api/actions", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
-    const r = await res.json();
-    if (res.ok) toast(`${actionLabel(body.action)}: ${t.done}${r.detail && body.action === "ping" ? ` (${r.detail})` : ""}`, true);
-    else toast(`${actionLabel(body.action)}: ${r.error ?? t.failed}`, false);
-    return res.ok ? r : undefined;
-  } catch (e) {
-    toast(`${actionLabel(body.action)}: ${(e as Error).message}`, false);
+    const res = await fetch(url, { method, headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+    const answer = await res.json().catch(() => undefined);
+    if (res.ok) return { ok: true, body: answer ?? {} };
+    return { ok: false, error: t.reasons[answer?.reason] ?? answer?.error ?? `${t.failed} (HTTP ${res.status})` };
+  } catch {
+    return { ok: false, error: t.noAnswer };
   }
+}
+
+/** A change made with a button: it is off meanwhile and comes back if the change failed, with a message */
+async function change(button: HTMLButtonElement | null, method: "POST" | "DELETE", url: string, body?: object): Promise<boolean> {
+  if (button) button.disabled = true;
+  const r = await request(method, url, body);
+  if (!r.ok) {
+    if (button) button.disabled = false;
+    toast(r.error, false);
+  }
+  return r.ok;
 }
 
 function toast(text: string, ok: boolean) {
@@ -1109,7 +1127,8 @@ function onAction(record: ActionRecord) {
   const i = actionLog.findIndex((a) => a.id === record.id);
   if (i >= 0) actionLog[i] = record;
   else actionLog.unshift(record);
-  if (selected && nodesById.get(selected)?.matterNodeId === record.matterNodeId) renderPanel();
+  // the diagnosis has buttons for actions, too
+  if (selected ? nodesById.get(selected)?.matterNodeId === record.matterNodeId : healthView) renderPanel();
 }
 
 // Clicking a device in a list selects it
@@ -1318,8 +1337,8 @@ function askMarker() {
   const input = dialog.querySelector("input")!;
   dialog.onclose = async () => {
     if (dialog.returnValue !== "ok" || !input.value.trim()) return;
-    const res = await fetch("api/markers", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ label: input.value.trim() }) });
-    toast(res.ok ? `${t.markSave}: ${input.value.trim()}` : t.failed, res.ok);
+    const label = input.value.trim();
+    if (await change(null, "POST", "api/markers", { label })) toast(`${t.markSave}: ${label}`, true);
   };
   dialog.returnValue = "";
   dialog.showModal();
@@ -1555,13 +1574,7 @@ function replacesSection(n: N) {
 function bindReplaces(panel: HTMLElement) {
   panel.querySelectorAll<HTMLButtonElement>("[data-undo-replacement]").forEach((b) =>
     b.addEventListener("click", async () => {
-      b.disabled = true;
-      const res = await fetch(`api/replacements/${encodeURIComponent(b.dataset.undoReplacement!)}`, {
-        method: "DELETE",
-        headers: { "Content-Type": "application/json" },
-      });
-      if (!res.ok) b.disabled = false;
-      toast(res.ok ? t.replacesUndo : t.failed, res.ok);
+      if (await change(b, "DELETE", `api/replacements/${encodeURIComponent(b.dataset.undoReplacement!)}`)) toast(t.replacesUndo, true);
     }),
   );
 }
@@ -1582,8 +1595,7 @@ function knownSection(n: N) {
 }
 
 function bindKnown(panel: HTMLElement, n: N) {
-  const send = (method: "POST" | "DELETE", body: object = {}) =>
-    fetch(`api/known/${encodeURIComponent(n.id)}`, { method, headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+  const url = `api/known/${encodeURIComponent(n.id)}`;
   const form = panel.querySelector<HTMLFormElement>("#known-form");
   panel.querySelector("#known-btn")?.addEventListener("click", () => {
     if (!form) return;
@@ -1595,12 +1607,11 @@ function bindKnown(panel: HTMLElement, n: N) {
     const data = new FormData(form);
     const reason = String(data.get("reason") ?? "").trim();
     if (!reason) return;
-    form.querySelector("button")!.disabled = true;
     // done typing: the panel may be drawn again
     (document.activeElement as HTMLElement | null)?.blur();
-    void send("POST", { reason, days: Number(data.get("days")) });
+    void change(form.querySelector("button"), "POST", url, { reason, days: Number(data.get("days")) });
   });
-  panel.querySelector("#known-clear")?.addEventListener("click", () => void send("DELETE"));
+  panel.querySelector<HTMLButtonElement>("#known-clear")?.addEventListener("click", (e) => void change(e.currentTarget as HTMLButtonElement, "DELETE", url));
 }
 
 function renderHealthButton() {
@@ -1632,13 +1643,14 @@ function findingCard(f: Finding, i: number) {
   const a = adviceFor(f.code);
   const p = f.params ?? {};
   const chips = f.nodes.slice(0, 12).map(nodeChip).join("");
+  const reviving = actionLog.some((r) => r.pending && r.matterNodeId === f.action?.matterNodeId);
   return `<article class="finding ${f.severity}${f.known ? " known" : ""}">
     <header><span class="sev">${t.severity[f.severity]}</span><h4>${esc(a.title(p))}</h4></header>
     <p>${esc(a.why(p))}</p>
     ${chips ? `<div class="chips">${chips}${f.nodes.length > 12 ? `<span class="muted small">+${f.nodes.length - 12}</span>` : ""}</div>` : ""}
     <details data-key="${esc(`${f.code}|${f.nodes[0] ?? ""}`)}" ${f.severity === "critical" && !f.known ? "open" : ""}><summary>${t.whatToDo}</summary><ol>${a.steps(p).map((s) => `<li>${esc(s)}</li>`).join("")}</ol></details>
     <div class="actions" style="margin:0">
-      ${f.action?.type === "interview" && writable() ? `<button class="btn small primary" data-revive="${f.action.matterNodeId}">${icons.refresh}${t.reconnect}</button>` : ""}
+      ${f.action?.type === "interview" && writable() ? `<button class="btn small primary" data-revive="${f.action.matterNodeId}" ${reviving ? "disabled" : ""}>${reviving ? t.running : `${icons.refresh}${t.reconnect}`}</button>` : ""}
       ${f.action?.type === "remove_node" && writable() ? `<button class="btn small danger" data-remove-node="${i}">${t.removeNode}</button>` : ""}
       ${f.nodes.length ? `<button class="btn small" data-show="${i}">${icons.radar}${t.showInMesh}</button>` : ""}
       ${f.key && writable() ? `<button class="btn small" data-dismiss="${i}">${f.dismissed ? t.noteRestore : t.noteDone}</button>` : ""}
@@ -1708,19 +1720,14 @@ function renderHealth(panel: HTMLElement) {
       if (nodesById.has(id)) select(id, true);
     }),
   );
-  const ack = (method: "POST" | "DELETE") => () =>
-    void fetch("api/health/acknowledge", { method, headers: { "Content-Type": "application/json" }, body: "{}" });
   panel.querySelector("#ack")?.addEventListener("click", (e) => {
-    if (!confirm(t.acknowledgeConfirm)) return;
-    (e.currentTarget as HTMLButtonElement).disabled = true;
-    ack("POST")();
+    if (confirm(t.acknowledgeConfirm)) void change(e.currentTarget as HTMLButtonElement, "POST", "api/health/acknowledge");
   });
-  panel.querySelector("#unack")?.addEventListener("click", ack("DELETE"));
+  panel.querySelector("#unack")?.addEventListener("click", (e) => void change(e.currentTarget as HTMLButtonElement, "DELETE", "api/health/acknowledge"));
   panel.querySelectorAll<HTMLButtonElement>("button[data-dismiss]").forEach((b) =>
     b.addEventListener("click", () => {
       const f = h!.findings[Number(b.dataset.dismiss)];
-      b.disabled = true;
-      void fetch("api/dismiss", { method: f.dismissed ? "DELETE" : "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ key: f.key }) });
+      void change(b, f.dismissed ? "DELETE" : "POST", "api/dismiss", { key: f.key });
     }),
   );
   panel.querySelectorAll<HTMLButtonElement>("button[data-simulate]").forEach((b) => b.addEventListener("click", () => toggleOutage(b.dataset.simulate!)));
@@ -1747,9 +1754,7 @@ function renderHealth(panel: HTMLElement) {
     }),
   );
   panel.querySelectorAll<HTMLButtonElement>("button[data-unmark]").forEach((b) =>
-    b.addEventListener("click", async () => {
-      await fetch(`api/markers/${b.dataset.unmark}`, { method: "DELETE", headers: { "Content-Type": "application/json" } });
-    }),
+    b.addEventListener("click", () => void change(b, "DELETE", `api/markers/${b.dataset.unmark}`)),
   );
   panel.querySelectorAll<HTMLElement>(".comparison li[data-id]").forEach((el) =>
     el.addEventListener("click", () => nodesById.has(el.dataset.id!) && select(el.dataset.id!, true)),
@@ -1832,16 +1837,21 @@ async function openNetwork() {
   selected = undefined;
   focusSet = new Set();
   refreshStyles();
+  healthView = false;
   networkView = { loading: true, info: networkView?.info };
   renderPanel();
+  let view: typeof networkView;
   try {
     const [res, sp] = await Promise.all([fetch("api/network"), fetch("api/spectrum?hours=24").catch(() => undefined)]);
-    networkView = res.ok ? { info: await res.json() } : { error: (await res.json()).error ?? t.failed };
+    view = res.ok ? { info: await res.json() } : { error: (await res.json()).error ?? t.failed };
     spectrum = sp?.ok ? await sp.json() : undefined;
-  } catch (e) {
-    networkView = { error: (e as Error).message };
+  } catch {
+    view = { error: t.noAnswer };
   }
-  if (networkView) renderPanel();
+  // closed or replaced by another view in the meantime
+  if (!networkView) return;
+  networkView = view;
+  renderPanel();
 }
 
 /** Which routers the mesh would miss most; a click simulates the failure */
@@ -1951,9 +1961,7 @@ function renderNetwork(panel: HTMLElement) {
     const btn = e.currentTarget as HTMLButtonElement;
     btn.disabled = true;
     btn.textContent = t.running;
-    const res = await fetch("api/refresh", { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" });
-    const body = await res.json().catch(() => ({}));
-    toast(res.ok ? t.refreshed : (body.error ?? t.failed), res.ok);
+    if (await change(btn, "POST", "api/refresh")) toast(t.refreshed, true);
     await openNetwork();
   });
 }

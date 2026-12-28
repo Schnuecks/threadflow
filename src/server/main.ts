@@ -14,8 +14,8 @@ import type { HealthReport } from "../shared/graph.ts";
 import { ActionError, Actions, type ActionRequest } from "./actions.ts";
 import { buildNetwork, decodeDataset } from "./network.ts";
 import { otbrActiveDataset } from "./otbr.ts";
-import { applyAddonOptions } from "./addon.ts";
-import { requestUrl } from "./web.ts";
+import { applyAddonOptions, isAddon } from "./addon.ts";
+import { allowedHosts, encodingFor, requestUrl, trustedHost } from "./web.ts";
 
 const env = process.env;
 const log = (...args: unknown[]) => console.log(new Date().toISOString(), ...args);
@@ -23,6 +23,8 @@ const log = (...args: unknown[]) => console.log(new Date().toISOString(), ...arg
 applyAddonOptions(env, log);
 
 const PORT = Number(env.PORT ?? 8080);
+// The app in Home Assistant is only reachable through its login, under whatever address that has
+const ALLOWED_HOSTS = isAddon(env) ? ["*"] : allowedHosts(env.ALLOWED_HOSTS, env.PUBLIC_URL);
 const WEB_DIR = path.resolve(env.WEB_DIR ?? path.join(import.meta.dirname, "../../dist/web"));
 
 // Version, repository and license for "About", straight from package.json
@@ -114,6 +116,9 @@ const TYPES: Record<string, string> = {
   ".woff2": "font/woff2",
 };
 
+/** Compressed copies made by the build (vite.config.ts) */
+const PACKED = { br: ".br", gzip: ".gz" };
+
 function json(res: http.ServerResponse, status: number, data: unknown) {
   res.writeHead(status, { "Content-Type": "application/json", "Cache-Control": "no-store" });
   // Fabric and node ids can exceed 2^53 and arrive as BigInt
@@ -128,7 +133,7 @@ function safeDecode(s: string): string | undefined {
   }
 }
 
-function serveStatic(res: http.ServerResponse, urlPath: string): void {
+function serveStatic(req: http.IncomingMessage, res: http.ServerResponse, urlPath: string): void {
   const decoded = safeDecode(urlPath);
   if (decoded === undefined) return json(res, 400, { error: "invalid URL encoding" });
   let file = path.join(WEB_DIR, path.normalize(decoded).replace(/^(\.\.[/\\])+/, ""));
@@ -140,11 +145,17 @@ function serveStatic(res: http.ServerResponse, urlPath: string): void {
     return;
   }
   const ext = path.extname(file);
+  const encoding = encodingFor(req.headers["accept-encoding"]).find((e) => fs.existsSync(file + PACKED[e]));
+  if (encoding) file += PACKED[encoding];
   res.writeHead(200, {
     "Content-Type": TYPES[ext] ?? "application/octet-stream",
+    "Content-Length": fs.statSync(file).size,
+    Vary: "Accept-Encoding",
+    ...(encoding ? { "Content-Encoding": encoding } : {}),
     // Vite puts a content hash into asset names
     "Cache-Control": file.includes(`${path.sep}assets${path.sep}`) ? "public, max-age=31536000, immutable" : "no-cache",
   });
+  if (req.method === "HEAD") return void res.end();
   // the headers are out already: all that is left is to end the response
   fs.createReadStream(file)
     .on("error", () => res.destroy())
@@ -152,7 +163,18 @@ function serveStatic(res: http.ServerResponse, urlPath: string): void {
 }
 
 /** Only same-origin JSON requests may change something: a foreign page can neither send the
- *  content type without a preflight nor fake the Origin header. */
+ *  content type without a preflight nor fake the Origin header. Answers the request if it is refused. */
+function fromOwnPage(req: http.IncomingMessage, res: http.ServerResponse): boolean {
+  if (!trustedHost(req.headers.host, ALLOWED_HOSTS)) {
+    log(`Refused ${req.method} ${req.url} under the name ${JSON.stringify(req.headers.host)}: not in ALLOWED_HOSTS`);
+    json(res, 403, { error: "this address is not allowed to change anything; add its host name to ALLOWED_HOSTS", reason: "host-not-allowed" });
+    return false;
+  }
+  if (sameOrigin(req)) return true;
+  json(res, 403, { error: "cross-origin request refused" });
+  return false;
+}
+
 function sameOrigin(req: http.IncomingMessage) {
   if (!String(req.headers["content-type"] ?? "").startsWith("application/json")) return false;
   const origin = req.headers.origin;
@@ -169,11 +191,7 @@ function canWrite(req: http.IncomingMessage, res: http.ServerResponse): boolean 
     json(res, 403, { error: "actions are disabled (READ_ONLY)" });
     return false;
   }
-  if (!sameOrigin(req)) {
-    json(res, 403, { error: "cross-origin request refused" });
-    return false;
-  }
-  return true;
+  return fromOwnPage(req, res);
 }
 
 function readJson(req: http.IncomingMessage, limit = 4096): Promise<any> {
@@ -271,7 +289,7 @@ async function postKnown(req: http.IncomingMessage, res: http.ServerResponse, id
 }
 
 async function postParseCode(req: http.IncomingMessage, res: http.ServerResponse) {
-  if (!sameOrigin(req)) return json(res, 403, { error: "cross-origin request refused" });
+  if (!fromOwnPage(req, res)) return;
   try {
     const body = await readJson(req);
     json(res, 200, await actions.parseCode(body.code));
@@ -338,7 +356,8 @@ async function handle(req: http.IncomingMessage, res: http.ServerResponse): Prom
     if (at) collector.emit("markers", (history.addMarker(env.THREADFLOW_LANG === "de" ? "Diagnose bestätigt" : "Findings acknowledged", at, true), history.markers(Date.now() - 14 * 24 * HOUR)));
     return json(res, 200, { acknowledgedAt: at ?? null });
   }
-  if (req.method !== "GET") return json(res, 405, { error: "method not allowed" });
+  // HEAD gets the same answer, without the content
+  if (req.method !== "GET" && req.method !== "HEAD") return json(res, 405, { error: "method not allowed" });
   const deviceHistory = /^\/api\/history\/device\/([^/]+)$/.exec(url.pathname);
   if (deviceHistory) {
     const id = safeDecode(deviceHistory[1]);
@@ -379,6 +398,7 @@ async function handle(req: http.IncomingMessage, res: http.ServerResponse): Prom
       return getNetwork(res);
     case "/api/events": {
       res.writeHead(200, { "Content-Type": "text/event-stream", "Cache-Control": "no-store", Connection: "keep-alive" });
+      if (req.method === "HEAD") return void res.end();
       const send = (type: string, data: unknown) => res.write(`event: ${type}\ndata: ${JSON.stringify(data)}\n\n`);
       send("status", collector.status);
       send("graph", collector.graph);
@@ -394,7 +414,7 @@ async function handle(req: http.IncomingMessage, res: http.ServerResponse): Prom
     case "/healthz":
       return json(res, 200, { ok: true });
     default:
-      return serveStatic(res, url.pathname);
+      return serveStatic(req, res, url.pathname);
   }
 }
 

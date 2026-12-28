@@ -79,16 +79,17 @@ export interface TopologyInput {
   unresponsive?: Map<number, number>;
   /** Routers known from elsewhere, e.g. the OpenThread border router's REST API. The Matter server's
    *  diagnostics sometimes miss the border router it talks through. */
-  knownRouters?: { extAddress: string; rloc16: number }[];
+  knownRouters?: { extAddress: string; rloc16: number; network?: string }[];
   /** Extended address of Matter devices seen in earlier diagnostics: they keep it as their id when missing */
   knownIds?: Map<number, string>;
   /** Routers seen answering in earlier diagnostics, so one that falls silent keeps its name and identity */
-  recentRouters?: { extAddress: string; rloc16: number; name: string; kind: GraphNode["kind"]; matterNodeId?: number }[];
+  recentRouters?: { extAddress: string; rloc16: number; network?: string; name: string; kind: GraphNode["kind"]; matterNodeId?: number }[];
   now?: number;
 }
 
 // Thread Network Diagnostics cluster, endpoint 0
 const ATTR_ROLE = "0/53/1";
+const ATTR_EXT_PAN_ID = "0/53/4";
 const ATTR_NEIGHBORS = "0/53/7";
 // Basic Information cluster
 const ATTR_VENDOR = "0/40/1";
@@ -210,11 +211,19 @@ export function buildGraph(input: TopologyInput): Graph {
   // Matter nodes by IPv6 address, to recognise routers from the diagnostics
   const matterByAddr = new Map<string, MatterNode>();
   for (const n of threadNodes) for (const a of input.addresses.get(n.node_id) ?? []) matterByAddr.set(ip6(a), n);
+  // One that does not answer has no address to compare; its radio may still be known from before
+  const matterByExt = new Map<string, MatterNode>();
+  for (const n of threadNodes) {
+    const ext = input.knownIds?.get(n.node_id);
+    if (ext && !input.addresses.has(n.node_id)) matterByExt.set(hex(ext), n);
+  }
 
   // Which graph node a Matter node ended up as
   const idOfMatter = new Map<number, string>();
-  // Routers by RLOC16 and by router id (upper 6 bits of the RLOC16), per network
-  const idByRloc = new Map<number, string>();
+  // An RLOC16 is only unique within its Thread network: two networks easily use the same ones
+  const idByRloc = new Map<string, string>();
+  const rlocKey = (network: string, rloc16: number) => `${network}|${rloc16}`;
+  const sameNetwork = (a: string | undefined, network: string) => !a || hex(a) === network;
 
   const linkKey = (a: string, b: string) => (a < b ? `${a}|${b}` : `${b}|${a}`);
 
@@ -222,9 +231,10 @@ export function buildGraph(input: TopologyInput): Graph {
   for (const net of input.diagnostics) {
     if (!net.nodes?.length) continue;
     const leader = net.nodes.find((r) => r.leaderData?.leaderRouterId != null)?.leaderData;
+    const network = hex(net.extPanIdHex);
     networks.push({
       name: net.networkName ?? net.extPanIdHex ?? "Thread",
-      extPanId: hex(net.extPanIdHex),
+      extPanId: network,
       partitionId: leader?.partitionId,
       leaderRouterId: leader?.leaderRouterId,
       collectedAt: net.collectedAt,
@@ -233,7 +243,7 @@ export function buildGraph(input: TopologyInput): Graph {
     for (const r of net.nodes) {
       const ext = hex(r.extMacAddress);
       const br = brByExt.get(ext);
-      const mn = (r.ipv6Addresses ?? []).map((a) => matterByAddr.get(ip6(a))).find(Boolean);
+      const mn = (r.ipv6Addresses ?? []).map((a) => matterByAddr.get(ip6(a))).find(Boolean) ?? matterByExt.get(ext);
       const isLeader = r.leaderData?.leaderRouterId === r.rloc16 >> 10;
       // The lower 9 bits of an RLOC16 are the child id; 0 means the device itself is a router.
       // Full Thread end devices (e.g. mains-powered lamps) answer the diagnostics as well.
@@ -246,6 +256,7 @@ export function buildGraph(input: TopologyInput): Graph {
         available: mn ? mn.available : true,
         extAddress: ext,
         rloc16: r.rloc16,
+        network,
         vendor: br?.vendorName ?? (mn ? matterVendor(mn) : undefined) ?? r.vendorName,
         model: br?.modelName ?? (mn ? matterModel(mn) : undefined) ?? r.vendorModel,
         matterNodeId: mn?.node_id,
@@ -265,7 +276,7 @@ export function buildGraph(input: TopologyInput): Graph {
       };
       nodes.set(ext, node);
       if (mn) idOfMatter.set(mn.node_id, ext);
-      idByRloc.set(r.rloc16, ext);
+      idByRloc.set(rlocKey(network, r.rloc16), ext);
       if (!isChild) byRouterId.set(r.rloc16 >> 10, ext);
     }
     // Routers other routers have a route to, but that did not answer the diagnostics themselves
@@ -273,10 +284,10 @@ export function buildGraph(input: TopologyInput): Graph {
       for (const e of r.route64?.entries ?? []) {
         if (byRouterId.has(e.routerId)) continue;
         const rloc16 = e.routerId << 10;
-        const known = input.knownRouters?.find((k) => k.rloc16 === rloc16);
+        const known = input.knownRouters?.find((k) => k.rloc16 === rloc16 && sameNetwork(k.network, network));
         // a router that answered before under this router id and has gone quiet (e.g. during an update)
-        const recent = known ? undefined : input.recentRouters?.find((k) => k.rloc16 === rloc16 && !nodes.has(hex(k.extAddress)));
-        const ext = known ? hex(known.extAddress) : recent ? hex(recent.extAddress) : `router:${hex(net.extPanIdHex)}:${e.routerId}`;
+        const recent = known ? undefined : input.recentRouters?.find((k) => k.rloc16 === rloc16 && sameNetwork(k.network, network) && !nodes.has(hex(k.extAddress)));
+        const ext = known ? hex(known.extAddress) : recent ? hex(recent.extAddress) : `router:${network}:${e.routerId}`;
         const br = brByExt.get(ext);
         const mn = recent?.matterNodeId != null ? threadNodes.find((n) => n.node_id === recent.matterNodeId) : undefined;
         nodes.set(ext, {
@@ -287,6 +298,7 @@ export function buildGraph(input: TopologyInput): Graph {
           available: mn ? mn.available : true,
           extAddress: known || recent ? ext : undefined,
           rloc16,
+          network,
           vendor: br?.vendorName ?? (mn ? matterVendor(mn) : undefined),
           model: br?.modelName ?? (mn ? matterModel(mn) : undefined),
           matterNodeId: mn?.node_id,
@@ -295,7 +307,7 @@ export function buildGraph(input: TopologyInput): Graph {
           hiddenChildren: 0,
         });
         if (mn) idOfMatter.set(mn.node_id, ext);
-        idByRloc.set(rloc16, ext);
+        idByRloc.set(rlocKey(network, rloc16), ext);
         byRouterId.set(e.routerId, ext);
       }
     // Links of the routers that answered. A link to a router that did not answer is only known from
@@ -331,13 +343,17 @@ export function buildGraph(input: TopologyInput): Graph {
     }
   }
 
+  // Without any other hint a device belongs to the network, if there is just one
+  const onlyNetwork = networks.length === 1 ? networks[0].extPanId : undefined;
+
   // 1b. Known devices attached as a child (the own border router after a restart, when the mesh
   //     already has enough routers): hang them off their parent router
   for (const k of input.knownRouters ?? []) {
     if (!(k.rloc16 & CHILD_MASK)) continue;
     const ext = hex(k.extAddress);
     if (nodes.has(ext)) continue;
-    const parent = idByRloc.get(k.rloc16 & ~CHILD_MASK);
+    const network = k.network ? hex(k.network) : onlyNetwork;
+    const parent = network != null ? idByRloc.get(rlocKey(network, k.rloc16 & ~CHILD_MASK)) : undefined;
     const br = brByExt.get(ext);
     nodes.set(ext, {
       id: ext,
@@ -347,10 +363,11 @@ export function buildGraph(input: TopologyInput): Graph {
       available: true,
       extAddress: ext,
       rloc16: k.rloc16,
+      network,
       vendor: br?.vendorName,
       model: br?.modelName,
     });
-    idByRloc.set(k.rloc16, ext);
+    if (network != null) idByRloc.set(rlocKey(network, k.rloc16), ext);
     if (parent) {
       links.set(linkKey(parent, ext), { source: parent, target: ext, type: "child" });
       const p = nodes.get(parent)!;
@@ -393,12 +410,13 @@ export function buildGraph(input: TopologyInput): Graph {
     const me = idOfMatter.get(n.node_id)!;
     const meNode = nodes.get(me)!;
     const isRouter = meNode.role === "router" || meNode.role === "leader";
+    const network = meNode.network ?? extFromNumber(n.attributes[ATTR_EXT_PAN_ID]) ?? onlyNetwork;
     const table = neighbors(n);
     // A device that is neither a router nor in the diagnostics only gets a parent link if its
     // neighbor table names exactly one neighbor; REEDs list every router they hear.
     const parentKnown = missing.has(n.node_id) && table.length === 1;
     for (const x of table) {
-      const other = byExt(x.ext) ?? (x.rloc16 != null ? idByRloc.get(x.rloc16) : undefined);
+      const other = byExt(x.ext) ?? (x.rloc16 != null && network != null ? idByRloc.get(rlocKey(network, x.rloc16)) : undefined);
       if (!other || other === me) continue;
       const key = linkKey(me, other);
       let link = links.get(key);

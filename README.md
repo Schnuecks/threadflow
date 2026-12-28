@@ -88,6 +88,7 @@ Open `http://<host>:8080`. ThreadFlow looks for the Matter server on its usual a
 | `READ_ONLY` | `false` | `true` turns off all device actions and UI changes |
 | `THREADFLOW_LANG` | `en` | Language of Home Assistant entity names and notifications (`de`, `en`) |
 | `PUBLIC_URL` | – | Address of ThreadFlow, linked from the Home Assistant device page |
+| `ALLOWED_HOSTS` | – | Host names under which ThreadFlow accepts changes, separated by commas, e.g. `threadflow.example.com`. IP addresses, local names (`threadflow`, `*.local`, `*.lan`, `*.home.arpa`, …) and the host of `PUBLIC_URL` always work; `*` allows every name |
 | `FIRMWARE_CHECK` | `true` | Look up firmware updates in the Matter DCL (only vendor and product id are sent) and, for Nabu Casa radios in `otbr-info.json`, on GitHub; local versions from `otbr-info.json` are still shown when `false` |
 | `FIRMWARE_BETA` | `true` | Also show betas from the DCL test net |
 | `OTBR_INFO_FILE` | `$DATA_DIR/otbr-info.json` | Versions written by `tools/otbr-info.sh` |
@@ -123,7 +124,7 @@ New warnings and critical findings are sent once they have lasted two minutes, a
 
 A Compose example is in [compose.example.yml](compose.example.yml).
 
-ThreadFlow has no login of its own. Run it in your home network or behind a reverse proxy with HTTPS and authentication, or set `READ_ONLY=true`. Behind a reverse proxy, forward the `Host` header, disable response buffering for `/api/events` (SSE), and allow at least a 5-minute timeout for `/api/actions` (adding devices).
+ThreadFlow has no login of its own. Run it in your home network or behind a reverse proxy with HTTPS and authentication, or set `READ_ONLY=true`. Under a public host name it only shows the mesh until that name is in `ALLOWED_HOSTS` or `PUBLIC_URL`: otherwise a foreign web page could point its own name at ThreadFlow and make changes. Behind a reverse proxy, forward the `Host` header, disable response buffering for `/api/events` (SSE), and allow at least a 5-minute timeout for `/api/actions` (adding devices).
 
 ## Spectrum (optional)
 
