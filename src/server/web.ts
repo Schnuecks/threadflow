@@ -45,8 +45,8 @@ export function encodingFor(accept: string | string[] | undefined): ("br" | "gzi
     String(accept ?? "")
       .split(",")
       .map((x) => {
-        const [name, q] = x.trim().toLowerCase().split(/\s*;\s*q=/);
-        return [name, q === undefined ? 1 : Number(q)];
+        const [name, q] = x.toLowerCase().split(";", 2);
+        return [name.trim(), q === undefined ? 1 : Number(q.trim().slice("q=".length))];
       }),
   );
   return (["br", "gzip"] as const).filter((e) => (offered.get(e) ?? 0) > 0);

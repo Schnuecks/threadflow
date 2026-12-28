@@ -112,7 +112,7 @@ test("a foreign name pointing at the server can look, but not change anything", 
 test("the best encoding the browser takes comes first", () => {
   assert.deepEqual(encodingFor("gzip, deflate, br, zstd"), ["br", "gzip"]);
   assert.deepEqual(encodingFor("gzip, deflate"), ["gzip"]);
-  assert.deepEqual(encodingFor("br;q=0, gzip;q=0.5"), ["gzip"]);
+  assert.deepEqual(encodingFor("br;q=0, gzip ; q=0.5"), ["gzip"]);
   assert.deepEqual(encodingFor(undefined), []);
 });
 
