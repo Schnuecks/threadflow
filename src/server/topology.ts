@@ -69,6 +69,9 @@ export function trafficRate(prev: TrafficSample | undefined, cur: TrafficSample)
   return Math.round((delta / (cur.at - prev.at)) * 60_000 * 10) / 10;
 }
 
+/** A child of the mesh that is no Matter device, as it last answered the diagnostics */
+export type RecentChild = Pick<GraphNode, "name" | "kind" | "role" | "vendor" | "model" | "threadStack"> & { extAddress: string; rloc16: number; network: string };
+
 export interface TopologyInput {
   diagnostics: DiagNetwork[];
   borderRouters: BorderRouter[];
@@ -84,6 +87,8 @@ export interface TopologyInput {
   knownIds?: Map<number, string>;
   /** Routers seen answering in earlier diagnostics, so one that falls silent keeps its name and identity */
   recentRouters?: { extAddress: string; rloc16: number; network?: string; name: string; kind: GraphNode["kind"]; matterNodeId?: number }[];
+  /** Children without Matter seen answering in earlier diagnostics: some answer only now and then */
+  recentChildren?: RecentChild[];
   /** Nodes whose neighbor table was read from the device. Links that rest on the Matter server's copy
    *  alone are marked; without this set every table counts as read. */
   readTables?: ReadonlySet<number>;
@@ -106,6 +111,8 @@ const ATTR_LABEL = "0/40/5";
 const ICD_PREFIX = "0/70/";
 
 const CHILD_MASK = 0x1ff;
+export const isChildRloc = (rloc16: number) => (rloc16 & CHILD_MASK) !== 0;
+const hexRloc = (rloc16: number) => `0x${rloc16.toString(16).padStart(4, "0")}`;
 
 const MATTER_ROLES: Record<number, Role> = { 2: "sleepy_end_device", 3: "end_device", 4: "reed", 5: "router", 6: "leader" };
 
@@ -229,6 +236,8 @@ export function buildGraph(input: TopologyInput): Graph {
   const rlocKey = (network: string, rloc16: number) => `${network}|${rloc16}`;
   const sameNetwork = (a: string | undefined, network: string) => !a || hex(a) === network;
 
+  /** Child ids each router lists, by its address; missing if it sent no table */
+  const childIds = new Map<string, Set<number>>();
   const linkKey = (a: string, b: string) => (a < b ? `${a}|${b}` : `${b}|${a}`);
 
   // 1. Routers from the network diagnostics
@@ -251,10 +260,11 @@ export function buildGraph(input: TopologyInput): Graph {
       const isLeader = r.leaderData?.leaderRouterId === r.rloc16 >> 10;
       // The lower 9 bits of an RLOC16 are the child id; 0 means the device itself is a router.
       // Full Thread end devices (e.g. mains-powered lamps) answer the diagnostics as well.
-      const isChild = (r.rloc16 & CHILD_MASK) !== 0;
+      const isChild = isChildRloc(r.rloc16);
+      if (r.childTable) childIds.set(ext, new Set(r.childTable.map((c) => c.childId)));
       const node: GraphNode = {
         id: ext,
-        name: br ? borderRouterName(br) : mn ? matterName(mn) : `Router 0x${r.rloc16.toString(16).padStart(4, "0")}`,
+        name: br ? borderRouterName(br) : mn ? matterName(mn) : `${isChild ? "Device" : "Router"} ${hexRloc(r.rloc16)}`,
         kind: br ? "border_router" : mn ? "matter" : "thread",
         role: isChild ? (r.mode?.ftd ? "reed" : "end_device") : isLeader ? "leader" : "router",
         available: mn ? mn.available : true,
@@ -296,7 +306,7 @@ export function buildGraph(input: TopologyInput): Graph {
         const mn = recent?.matterNodeId != null ? threadNodes.find((n) => n.node_id === recent.matterNodeId) : undefined;
         nodes.set(ext, {
           id: ext,
-          name: br ? borderRouterName(br) : mn ? matterName(mn) : (recent?.name ?? `Router 0x${rloc16.toString(16).padStart(4, "0")}`),
+          name: br ? borderRouterName(br) : mn ? matterName(mn) : (recent?.name ?? `Router ${hexRloc(rloc16)}`),
           kind: br ? "border_router" : mn ? "matter" : (recent?.kind ?? "thread"),
           role: leader?.leaderRouterId === e.routerId ? "leader" : "router",
           available: mn ? mn.available : true,
@@ -361,7 +371,7 @@ export function buildGraph(input: TopologyInput): Graph {
     const br = brByExt.get(ext);
     nodes.set(ext, {
       id: ext,
-      name: br ? borderRouterName(br) : `Device 0x${k.rloc16.toString(16).padStart(4, "0")}`,
+      name: br ? borderRouterName(br) : `Device ${hexRloc(k.rloc16)}`,
       kind: br ? "border_router" : "thread",
       role: "reed",
       available: true,
@@ -377,6 +387,24 @@ export function buildGraph(input: TopologyInput): Graph {
       const p = nodes.get(parent)!;
       if (p.hiddenChildren) p.hiddenChildren--;
     }
+  }
+
+  // 1c. Children without Matter that answered lately but not this time: they stay, under their router
+  //     unless that router no longer lists them (they moved, and nobody says where to)
+  for (const k of input.recentChildren ?? []) {
+    const ext = hex(k.extAddress);
+    const network = hex(k.network);
+    const br = brByExt.get(ext);
+    // a border router that is no longer announced either is gone
+    if (nodes.has(ext) || !networks.some((n) => n.extPanId === network) || (k.kind === "border_router" && !br)) continue;
+    const { extAddress: _, ...last } = k;
+    nodes.set(ext, { ...last, id: ext, extAddress: ext, name: br ? borderRouterName(br) : k.name, network, available: true, silent: true });
+    const parent = idByRloc.get(rlocKey(network, k.rloc16 & ~CHILD_MASK));
+    if (!parent || idByRloc.has(rlocKey(network, k.rloc16)) || childIds.get(parent)?.has(k.rloc16 & CHILD_MASK) === false) continue;
+    idByRloc.set(rlocKey(network, k.rloc16), ext);
+    links.set(linkKey(parent, ext), { source: parent, target: ext, type: "child" });
+    const p = nodes.get(parent)!;
+    if (p.hiddenChildren) p.hiddenChildren--;
   }
 
   // 2. Matter devices that are not routers in the diagnostics: end devices, or routers missing from

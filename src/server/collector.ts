@@ -7,7 +7,7 @@
 
 import type { Graph, HealthReport, NetworkInfo, SourceStatus, SpectrumInfo } from "../shared/graph.ts";
 import { blindFinding, currentNoteKey, diagnose, healthScore, LIMITS } from "./doctor.ts";
-import type { History } from "./history.ts";
+import { quietFor, type History } from "./history.ts";
 import { entityMoves, findReplacements, goneDevices, setAsideReplaced } from "./replacements.ts";
 import { buildNetwork, decodeDataset, type Dataset } from "./network.ts";
 import { MatterClient } from "./matter.ts";
@@ -16,7 +16,7 @@ import { otbrActiveDataset, otbrNode, otbrPending, type OtbrNode, type PendingCh
 import { commissionChecks, meshSnapshot } from "./commissioning.ts";
 import { updatesFor, type Firmware } from "./firmware.ts";
 import type { RadioFirmware } from "./radio.ts";
-import { ATTR_NEIGHBORS, buildGraph, hex, isSleepy, isThreadNode, trafficRate, type BorderRouter, type DiagNetwork, type MatterNode, type TopologyInput, type TrafficSample } from "./topology.ts";
+import { ATTR_NEIGHBORS, buildGraph, hex, isChildRloc, isSleepy, isThreadNode, trafficRate, type BorderRouter, type DiagNetwork, type MatterNode, type RecentChild, type TopologyInput, type TrafficSample } from "./topology.ts";
 
 export interface CollectorOptions {
   /** Fixed Matter server URL; without it the usual places are tried */
@@ -102,6 +102,8 @@ export class Collector {
   private readonly startedAt = Date.now();
   /** Routers that answered the diagnostics lately, by network and RLOC16 */
   private recentRouters = new Map<string, NonNullable<TopologyInput["recentRouters"]>[number] & { at: number }>();
+  /** Children without Matter that answered the diagnostics lately, by extended address */
+  private recentChildren = new Map<string, RecentChild & { at: number }>();
   status: SourceStatus;
 
   private matter: MatterClient | undefined;
@@ -275,6 +277,7 @@ export class Collector {
             ? [{ extAddress: this.otbr.extAddress, rloc16: parseInt(this.otbr.rloc16, 16), network: this.otbr.extPanId }]
             : [],
         recentRouters: [...this.recentRouters.values()],
+        recentChildren: [...this.recentChildren.values()],
         knownIds: this.opts.history.matterIds(),
         readTables: this.tables.known,
       });
@@ -411,7 +414,7 @@ export class Collector {
       if (snapshot) this.lastSnapshot = collectedAt;
       const history = this.opts.history;
       // without a dataset the mesh-local prefix cannot be told from an OMR prefix: no prefix events then
-      history.record(this.graph, this.dataset ? this.network : undefined, Date.now(), snapshot);
+      history.record(this.graph, this.dataset ? this.network : undefined, Date.now(), snapshot, quietFor(this.opts.diagRefresh));
       // events of the last 24 hours, or since the findings were acknowledged
       const acknowledged = history.acknowledgedAt();
       const since = Math.max(Date.now() - 24 * 3600_000, acknowledged ?? 0);
@@ -465,13 +468,21 @@ export class Collector {
     fw.refresh(products);
   }
 
-  /** Keep routers that answered for an hour, so one that goes quiet is still recognised */
+  /** Keep routers and children that answered for a while, so one that goes quiet is still recognised */
   private rememberRouters() {
     const now = Date.now();
+    const quiet = quietFor(this.opts.diagRefresh);
     for (const n of this.graph.nodes)
       if (!n.silent && n.counters && n.extAddress && n.rloc16 != null && (n.role === "router" || n.role === "leader"))
         this.recentRouters.set(`${n.network}|${n.rloc16}`, { extAddress: n.extAddress, rloc16: n.rloc16, network: n.network, name: n.name, kind: n.kind, matterNodeId: n.matterNodeId, at: now });
-    for (const [k, v] of this.recentRouters) if (now - v.at > 3600_000) this.recentRouters.delete(k);
+    for (const [k, v] of this.recentRouters) if (now - v.at > quiet) this.recentRouters.delete(k);
+    for (const n of this.graph.nodes) {
+      if (n.silent || !n.counters || !n.extAddress || n.rloc16 == null || !n.network || n.matterNodeId != null) continue;
+      if (isChildRloc(n.rloc16))
+        this.recentChildren.set(n.extAddress, { extAddress: n.extAddress, rloc16: n.rloc16, network: n.network, name: n.name, kind: n.kind, role: n.role, vendor: n.vendor, model: n.model, threadStack: n.threadStack, at: now });
+      else this.recentChildren.delete(n.extAddress);
+    }
+    for (const [k, v] of this.recentChildren) if (now - v.at > quiet) this.recentChildren.delete(k);
   }
 
   /** Packets per minute for every router, from the counters of consecutive diagnostics */

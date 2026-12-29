@@ -40,10 +40,14 @@ interface DeviceState {
   rebootCount?: number;
   parent?: string;
   matterNodeId?: number;
+  /** Not in the diagnostics since then; it has only left when that lasts */
+  missingSince?: number;
 }
 
 const DAY = 24 * 3600_000;
-
+/** How long a device may stay out of the diagnostics before it counts as gone: some answer only now
+ *  and then. An hour, or three queries where they are rare. */
+export const quietFor = (diagRefresh = 0) => Math.max(3600_000, 3.5 * diagRefresh);
 
 export class History {
   readonly db: DatabaseSync;
@@ -101,11 +105,11 @@ export class History {
 
   /** Routers in the last known state: how big the mesh usually is */
   lastRouters(): number {
-    return [...this.last.values()].filter((s) => s.role === "router" || s.role === "leader").length;
+    return [...this.last.values()].filter((s) => s.missingSince == null && (s.role === "router" || s.role === "leader")).length;
   }
 
   /** Compare the current graph with the last known state, store events and (with a new snapshot) samples */
-  record(graph: Graph, network: Pick<NetworkInfo, "omrPrefixes" | "partitions" | "dataset"> | undefined, now = Date.now(), snapshot = false) {
+  record(graph: Graph, network: Pick<NetworkInfo, "omrPrefixes" | "partitions" | "dataset"> | undefined, now = Date.now(), snapshot = false, quiet = quietFor()) {
     const events: HistoryEvent[] = [];
     const parentOf = new Map<string, string>();
     // a parent from an old neighbor table is no news: the device may have moved on long ago
@@ -117,6 +121,8 @@ export class History {
     const seen = new Set<string>();
 
     for (const n of graph.nodes) {
+      // a child that did not answer is only shown for a while: nothing new is known about it
+      if (n.silent && n.role !== "router" && n.role !== "leader") continue;
       seen.add(n.id);
       const cur: DeviceState = {
         name: n.name,
@@ -147,15 +153,21 @@ export class History {
         if (prev.role !== cur.role && prev.role !== "unknown" && cur.role !== "unknown") ev("role", `${prev.role}>${cur.role}`);
         if (prev.parent && cur.parent && prev.parent !== cur.parent) ev("parent", `${prev.parent}>${cur.parent}`);
       }
-      this.last.set(n.id, { ...prev, ...cur, rebootCount: cur.rebootCount ?? prev?.rebootCount, parent: cur.parent ?? prev?.parent });
+      this.last.set(n.id, { ...prev, ...cur, rebootCount: cur.rebootCount ?? prev?.rebootCount, parent: cur.parent ?? prev?.parent, missingSince: undefined });
     }
-    // devices that disappeared from the graph altogether (removed, or routers that vanished)
+    // devices that disappeared from the graph altogether: Matter devices were removed from the
+    // server, the others may just not have answered
     if (!partial)
-      for (const [id, prev] of this.last)
-        if (!seen.has(id)) {
-          events.push({ at: now, id, name: prev.name, type: "left" });
-          this.last.delete(id);
+      for (const [id, prev] of this.last) {
+        if (seen.has(id)) continue;
+        const since = prev.missingSince ?? now;
+        if (prev.matterNodeId == null && now - since < quiet) {
+          prev.missingSince = since;
+          continue;
         }
+        events.push({ at: since, id, name: prev.name, type: "left" });
+        this.last.delete(id);
+      }
 
     if (network) {
       const omr = network.omrPrefixes.map((p) => p.prefix).sort().join(",");
