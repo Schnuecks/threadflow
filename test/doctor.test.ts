@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { compareVersions, currentNoteKey, diagnose, freeWifi, healthScore, noteKey, singlePoints, wifiOverlap, type DoctorInput } from "../src/server/doctor.ts";
 import { Collector } from "../src/server/collector.ts";
-import { History } from "../src/server/history.ts";
+import { History, quietFor } from "../src/server/history.ts";
 import type { Graph, GraphNode, HealthReport, NetworkInfo } from "../src/shared/graph.ts";
 
 const node = (id: string, extra: Partial<GraphNode> = {}): GraphNode => ({ id, name: id, kind: "thread", role: "router", available: true, counters: {}, ...extra });
@@ -209,6 +209,35 @@ test("history: a graph without diagnostics does not report devices as gone and b
   h.record(graph, undefined, 3_000);
   assert.deepEqual(h.events(0).filter((e) => e.type === "left" || e.type === "joined"), []);
   h.close();
+});
+
+test("history: a device that answers only now and then does not come and go", () => {
+  const minutes = (n: number) => n * 60_000;
+  const child = node("C6", { name: "Device 0x0409", role: "reed" });
+  const mesh = (...extra: GraphNode[]): Graph => ({ ...graph, nodes: [...graph.nodes, ...extra] });
+  const comings = (h: History) => h.events(0, minutes(1_000)).filter((e) => e.type === "left" || e.type === "joined").map((e) => [e.at / 60_000, e.id, e.type]);
+  const h = new History(undefined);
+  h.record(mesh(child), undefined, minutes(1));
+  // missing from the graph, or only shown because it answered lately
+  h.record(mesh(), undefined, minutes(6));
+  h.record(mesh({ ...child, silent: true }), undefined, minutes(24));
+  h.record(mesh(child), undefined, minutes(25));
+  assert.deepEqual(comings(h), []);
+  // gone for good: reported after an hour, with the time it was missed first
+  h.record(mesh({ ...child, silent: true }), undefined, minutes(30));
+  h.record(mesh(), undefined, minutes(89));
+  assert.deepEqual(comings(h), []);
+  h.record(mesh(), undefined, minutes(90));
+  assert.deepEqual(comings(h), [[30, "C6", "left"]]);
+  h.record(mesh(child), undefined, minutes(120));
+  assert.deepEqual(comings(h), [[120, "C6", "joined"], [30, "C6", "left"]]);
+  // a Matter device missing from the graph was removed from the Matter server: no waiting
+  h.record({ ...mesh(child), nodes: mesh(child).nodes.filter((n) => n.id !== "lamp1") }, undefined, minutes(121));
+  assert.deepEqual(comings(h)[0], [121, "lamp1", "left"]);
+  h.close();
+  // rare queries need more patience
+  assert.equal(quietFor(5 * 60_000), 3600_000);
+  assert.ok(quietFor(3600_000) > 3 * 3600_000);
 });
 
 test("matter_stuck: radio alive but Matter gone, or listed available but not answering", () => {

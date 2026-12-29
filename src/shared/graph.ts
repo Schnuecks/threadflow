@@ -32,7 +32,7 @@ export interface GraphNode {
   threadStack?: string;
   /** The own OpenThread border router: its software and radio firmware */
   radio?: RadioStatus;
-  /** Other routers route to it, but it did not answer the diagnostics itself */
+  /** Did not answer the diagnostics itself: a router the others route to, or a child that answered lately */
   silent?: boolean;
   /** Marked as a known problem */
   known?: { reason: string; until?: number };

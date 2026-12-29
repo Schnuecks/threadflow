@@ -922,7 +922,7 @@ function drawPanel(panel: HTMLElement) {
     </header>
     <dl>
       ${row(t.status, n.available ? t.available : t.unavailable)}
-      ${row(t.diagnosticsRow, n.silent ? t.silentNote : "")}
+      ${row(t.diagnosticsRow, n.silent ? (n.role === "router" || n.role === "leader" ? t.silentNote : t.silentChildNote) : "")}
       ${row(t.area, n.area)}
       ${row(t.deviceLabel, n.device?.label && n.device.label !== n.name ? n.device.label : "")}
       ${row(t.matterNode, n.matterNodeId)}

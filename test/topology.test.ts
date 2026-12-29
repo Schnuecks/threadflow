@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { buildGraph, extFromNumber, ip6, trafficRate, type DiagNetwork, type MatterNode } from "../src/server/topology.ts";
+import { buildGraph, extFromNumber, ip6, trafficRate, type DiagNetwork, type MatterNode, type RecentChild } from "../src/server/topology.ts";
 import { parseLossless } from "../src/server/matter.ts";
 
 // A small made-up mesh:
@@ -243,6 +243,41 @@ test("a router that falls silent keeps its last known identity and name", () => 
   // without that knowledge it stays an anonymous router
   const anon = buildGraph({ diagnostics: quiet, borderRouters: [], nodes, addresses }).nodes.find((n) => n.rloc16 === 0x0800)!;
   assert.match(anon.name, /^Router 0x0800$/);
+});
+
+test("a child without Matter keeps its place when it does not answer", () => {
+  const EXT = "AAAAAAAAAAAAAA0C";
+  const net = (over: Partial<NonNullable<DiagNetwork["nodes"]>[number]>[]): DiagNetwork[] => [
+    { ...diagnostics[0], nodes: (diagnostics[0].nodes ?? []).map((n) => ({ ...n, ...over.find((o) => o.extMacAddress === n.extMacAddress) })) },
+  ];
+  const listed = net([{ extMacAddress: EXT_LAMP, childTable: [{ childId: 1 }, { childId: 9 }] }]);
+  const answering: DiagNetwork[] = [{ ...listed[0], nodes: [...listed[0].nodes!, { extMacAddress: EXT, rloc16: 0x0809, mode: { ftd: true } }] }];
+  const build = (diag: DiagNetwork[], recentChildren?: RecentChild[]) => buildGraph({ diagnostics: diag, borderRouters: [], nodes, addresses, recentChildren, now: 5 });
+
+  // a child is no router
+  const seen = build(answering).nodes.find((n) => n.id === EXT)!;
+  assert.equal(seen.name, "Device 0x0809");
+  assert.equal(seen.role, "reed");
+  assert.equal(seen.silent, undefined);
+
+  const recent: RecentChild[] = [{ extAddress: EXT, rloc16: 0x0809, network: seen.network!, name: seen.name, kind: "thread", role: "reed" }];
+  const parents = (g: ReturnType<typeof build>) => g.links.filter((l) => l.target === EXT || l.source === EXT).map((l) => [l.source, l.type]);
+  // answering: nothing changes
+  assert.deepEqual(build(answering, recent), build(answering));
+  // silent, but its router still lists it
+  const quiet = build(listed, recent);
+  const n = quiet.nodes.find((x) => x.id === EXT)!;
+  assert.equal(n.silent, true);
+  assert.equal(n.name, "Device 0x0809");
+  assert.deepEqual(parents(quiet), [[EXT_LAMP, "child"]]);
+  assert.equal(quiet.nodes.find((x) => x.id === EXT_LAMP)!.hiddenChildren, build(listed).nodes.find((x) => x.id === EXT_LAMP)!.hiddenChildren! - 1);
+  // its router no longer lists it: it moved somewhere
+  const moved = build(diagnostics, recent);
+  assert.equal(moved.nodes.find((x) => x.id === EXT)!.silent, true);
+  assert.deepEqual(parents(moved), []);
+  // a border router that is not announced any more either is gone; so is everything without its network
+  assert.equal(build(listed, [{ ...recent[0], kind: "border_router" }]).nodes.some((x) => x.id === EXT), false);
+  assert.equal(build([], recent).nodes.some((x) => x.id === EXT), false);
 });
 
 test("radio queries are shifted by up to a tenth of the interval, at most five minutes", async () => {
