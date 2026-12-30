@@ -112,6 +112,9 @@ const ICD_PREFIX = "0/70/";
 
 const CHILD_MASK = 0x1ff;
 export const isChildRloc = (rloc16: number) => (rloc16 & CHILD_MASK) !== 0;
+/** Id of a router that is only known from the routes of the others: who it is, nobody says */
+const UNNAMED = "router:";
+export const isUnnamed = (id: string) => id.startsWith(UNNAMED);
 const hexRloc = (rloc16: number) => `0x${rloc16.toString(16).padStart(4, "0")}`;
 
 const MATTER_ROLES: Record<number, Role> = { 2: "sleepy_end_device", 3: "end_device", 4: "reed", 5: "router", 6: "leader" };
@@ -301,7 +304,7 @@ export function buildGraph(input: TopologyInput): Graph {
         const known = input.knownRouters?.find((k) => k.rloc16 === rloc16 && sameNetwork(k.network, network));
         // a router that answered before under this router id and has gone quiet (e.g. during an update)
         const recent = known ? undefined : input.recentRouters?.find((k) => k.rloc16 === rloc16 && sameNetwork(k.network, network) && !nodes.has(hex(k.extAddress)));
-        const ext = known ? hex(known.extAddress) : recent ? hex(recent.extAddress) : `router:${network}:${e.routerId}`;
+        const ext = known ? hex(known.extAddress) : recent ? hex(recent.extAddress) : `${UNNAMED}${network}:${e.routerId}`;
         const br = brByExt.get(ext);
         const mn = recent?.matterNodeId != null ? threadNodes.find((n) => n.node_id === recent.matterNodeId) : undefined;
         nodes.set(ext, {
