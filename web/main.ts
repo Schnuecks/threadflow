@@ -331,7 +331,14 @@ scene.add(new THREE.AmbientLight(0xffffff, 0.6));
 const sun = new THREE.DirectionalLight(0xffffff, 1.2);
 sun.position.set(80, 160, 120);
 scene.add(sun);
-scene.fog = new THREE.FogExp2(C.bg, 0.0009);
+// Fog gives depth: what lies behind the middle of the picture is darker than what lies in front. It
+// thins out as the camera moves away, or a mesh seen from afar (exploded, on a phone) would vanish
+const fog = new THREE.FogExp2(C.bg);
+scene.fog = fog;
+animate(() => {
+  const away = fg.camera().position.distanceTo((fg.controls() as { target: THREE.Vector3 }).target);
+  fog.density = Math.min(0.0009, 0.5 / Math.max(away, 1));
+});
 
 // ---------- Effects ----------
 
