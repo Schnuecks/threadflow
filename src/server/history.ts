@@ -8,6 +8,7 @@ import fs from "node:fs";
 import path from "node:path";
 import type { CommissionAttempt, Comparison, DeviceHistory, Graph, Marker, NetworkInfo, SeriesPoint, KnownProblem, ReplacementInfo } from "../shared/graph.ts";
 import type { FoundReplacement } from "./replacements.ts";
+import { isUnnamed } from "./topology.ts";
 
 export type { Comparison, DeviceHistory, Marker, SeriesPoint };
 
@@ -95,7 +96,7 @@ export class History {
     if (row) {
       try {
         const saved = JSON.parse(row.value);
-        this.last = new Map(Object.entries(saved.devices ?? {}));
+        this.last = new Map(Object.entries<DeviceState>(saved.devices ?? {}).filter(([id]) => !isUnnamed(id)));
         this.lastNetwork = saved.network;
       } catch {
         // start fresh
@@ -112,8 +113,9 @@ export class History {
   record(graph: Graph, network: Pick<NetworkInfo, "omrPrefixes" | "partitions" | "dataset"> | undefined, now = Date.now(), snapshot = false, quiet = quietFor()) {
     const events: HistoryEvent[] = [];
     const parentOf = new Map<string, string>();
-    // a parent from an old neighbor table is no news: the device may have moved on long ago
-    for (const l of graph.links) if (l.type === "child" && !l.cached) parentOf.set(l.target, l.source);
+    // a parent from an old neighbor table is no news: the device may have moved on long ago. One that
+    // nobody can name may well be the parent from before
+    for (const l of graph.links) if (l.type === "child" && !l.cached && !isUnnamed(l.source)) parentOf.set(l.target, l.source);
     const firstRun = this.last.size === 0;
     // A graph without diagnostics (start-up, a gap) lacks the routers: comparing it would report
     // every router as gone and back. Only availability changes are trusted then.
@@ -123,6 +125,8 @@ export class History {
     for (const n of graph.nodes) {
       // a child that did not answer is only shown for a while: nothing new is known about it
       if (n.silent && n.role !== "router" && n.role !== "leader") continue;
+      // a router nobody can name is probably a known one, e.g. while the border router's API is away
+      if (isUnnamed(n.id)) continue;
       seen.add(n.id);
       const cur: DeviceState = {
         name: n.name,

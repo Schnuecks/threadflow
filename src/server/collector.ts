@@ -114,6 +114,8 @@ export class Collector {
   private borderRouters: BorderRouter[] = [];
   private diagnostics: DiagNetwork[] = [];
   private otbr: OtbrNode | undefined;
+  /** The border router was looked for once, found or not. Before that a graph would show it as a stranger */
+  private otbrAsked = false;
   /** Last two counter readings per router (by extended address) and the rate between them */
   private traffic = new Map<string, { last: TrafficSample; rate?: number }>();
   private lastRadio = 0;
@@ -264,6 +266,8 @@ export class Collector {
 
   private scheduleRebuild() {
     clearTimeout(this.rebuildTimer);
+    // the first tick builds the graph as soon as it has everything
+    if (!this.otbrAsked) return;
     this.rebuildTimer = setTimeout(() => {
       this.graph = buildGraph({
         diagnostics: this.diagnostics,
@@ -566,6 +570,14 @@ export class Collector {
   }
 
   private async findBorderRouter() {
+    try {
+      await this.askBorderRouter();
+    } finally {
+      this.otbrAsked = true;
+    }
+  }
+
+  private async askBorderRouter() {
     const tried = new Set<string>();
     const candidates = this.opts.otbrUrl
       ? [this.opts.otbrUrl]
