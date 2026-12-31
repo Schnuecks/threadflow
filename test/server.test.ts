@@ -80,7 +80,7 @@ const ask = (port: number, method: string, url: string, headers: Record<string, 
     req.end(body);
   });
 
-test("changes are accepted under addresses that only exist at home, and under listed ones", () => {
+test("addresses that only exist at home are trusted, and listed ones", () => {
   for (const host of [undefined, "192.168.1.10:8080", "[fd00::1]:8080", "[::1]", "localhost:8080", "threadflow", "Pi.Local", "flow.home.lan", "tf.home.arpa:443", "tf.fritz.box", "threadflow.internal."])
     assert.equal(trustedHost(host), true, String(host));
   for (const host of ["evil.example", "evil.example:8080", "192.168.1.10.evil.example", "lan.evil.example", "evil-lan.example", "notlocal.example"])
@@ -94,7 +94,7 @@ test("changes are accepted under addresses that only exist at home, and under li
   assert.deepEqual(allowedHosts(undefined, "no address"), []);
 });
 
-test("a foreign name pointing at the server can look, but not change anything", async () => {
+test("a foreign name pointing at the server can neither look nor change anything", async () => {
   const post = (port: number, host: string) =>
     ask(port, "POST", "/api/markers", { Host: host, Origin: `http://${host}`, "Content-Type": "application/json" }, JSON.stringify({ label: "x" }));
   await withServer(
@@ -102,11 +102,28 @@ test("a foreign name pointing at the server can look, but not change anything", 
       const refused = await post(port, "evil.example");
       assert.equal(refused.status, 403);
       assert.equal(JSON.parse(String(refused.body)).reason, "host-not-allowed");
-      assert.equal((await ask(port, "GET", "/api/graph", { Host: "evil.example" })).status, 200);
-      for (const host of ["flow.example.com", `127.0.0.1:${port}`]) assert.equal((await post(port, host)).status, 200, host);
+      for (const url of ["/api/graph", "/api/events", "/api/network", "/api/nodes/1/fabrics", "/x/../api/graph"]) {
+        const read = await ask(port, "GET", url, { Host: "evil.example" });
+        assert.equal(read.status, 403, url);
+        assert.equal(JSON.parse(String(read.body)).reason, "host-not-allowed", url);
+      }
+      // health checks may come under any name
+      assert.equal((await ask(port, "GET", "/healthz", { Host: "evil.example" })).status, 200);
+      for (const host of ["flow.example.com", `127.0.0.1:${port}`]) {
+        assert.equal((await ask(port, "GET", "/api/graph", { Host: host })).status, 200, host);
+        assert.equal((await post(port, host)).status, 200, host);
+      }
     },
     { ALLOWED_HOSTS: "flow.example.com" },
   );
+});
+
+test("an unknown API path is no page", async () => {
+  await withServer(async (port) => {
+    const res = await ask(port, "GET", "/api/nothing");
+    assert.equal(res.status, 404);
+    assert.equal(res.headers["content-type"], "application/json");
+  });
 });
 
 test("the best encoding the browser takes comes first", () => {
