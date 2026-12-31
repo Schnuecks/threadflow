@@ -162,14 +162,25 @@ function serveStatic(req: http.IncomingMessage, res: http.ServerResponse, urlPat
     .pipe(res);
 }
 
+const refusedHosts = new Set<string>();
+
+/** The API only answers under a name that is really this server's, see trustedHost(). Answers the
+ *  request if it is refused. */
+function underOwnName(req: http.IncomingMessage, res: http.ServerResponse): boolean {
+  if (trustedHost(req.headers.host, ALLOWED_HOSTS)) return true;
+  const host = JSON.stringify(req.headers.host);
+  // an open page keeps trying: one line per name is enough
+  if (!refusedHosts.has(host) && refusedHosts.size < 100) {
+    refusedHosts.add(host);
+    log(`Refused requests under the name ${host}: not in ALLOWED_HOSTS`);
+  }
+  json(res, 403, { error: "ThreadFlow does not answer under this address; add its host name to ALLOWED_HOSTS", reason: "host-not-allowed" });
+  return false;
+}
+
 /** Only same-origin JSON requests may change something: a foreign page can neither send the
  *  content type without a preflight nor fake the Origin header. Answers the request if it is refused. */
 function fromOwnPage(req: http.IncomingMessage, res: http.ServerResponse): boolean {
-  if (!trustedHost(req.headers.host, ALLOWED_HOSTS)) {
-    log(`Refused ${req.method} ${req.url} under the name ${JSON.stringify(req.headers.host)}: not in ALLOWED_HOSTS`);
-    json(res, 403, { error: "this address is not allowed to change anything; add its host name to ALLOWED_HOSTS", reason: "host-not-allowed" });
-    return false;
-  }
   if (sameOrigin(req)) return true;
   json(res, 403, { error: "cross-origin request refused" });
   return false;
@@ -320,6 +331,9 @@ async function postMarker(req: http.IncomingMessage, res: http.ServerResponse) {
 async function handle(req: http.IncomingMessage, res: http.ServerResponse): Promise<void> {
   const url = requestUrl(req.url);
   if (!url) return json(res, 400, { error: "invalid URL" });
+  const api = url.pathname.startsWith("/api/");
+  // the page itself still loads and says what to do
+  if (api && !underOwnName(req, res)) return;
   if (url.pathname === "/api/markers" && req.method === "POST") return postMarker(req, res);
   const delMarker = /^\/api\/markers\/(\d+)$/.exec(url.pathname);
   if (delMarker && req.method === "DELETE") {
@@ -414,6 +428,7 @@ async function handle(req: http.IncomingMessage, res: http.ServerResponse): Prom
     case "/healthz":
       return json(res, 200, { ok: true });
     default:
+      if (api) return json(res, 404, { error: "not found" });
       return serveStatic(req, res, url.pathname);
   }
 }

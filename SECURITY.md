@@ -28,6 +28,8 @@ Access:
 - With `READ_ONLY=true`, all device actions and state-changing API endpoints (markers,
   known problems, acknowledgements, dismissed notes, swap undo, and forced diagnostics
   refreshes) are refused on the server.
+- The API only answers under IP addresses, local names, and the host names in `ALLOWED_HOSTS`
+  and `PUBLIC_URL`. This keeps foreign web pages from reading the mesh through DNS rebinding.
 - State-changing requests require `Content-Type: application/json` and a matching `Origin`
   and `Host` header.
 

@@ -88,7 +88,7 @@ Dann `http://<host>:8080` öffnen. ThreadFlow sucht den Matter-Server unter den 
 | `READ_ONLY` | `false` | `true` schaltet alle Geräte-Aktionen und Änderungen in der Oberfläche ab |
 | `THREADFLOW_LANG` | `en` | Sprache der Entitätsnamen in Home Assistant und der Benachrichtigungen (`de`, `en`) |
 | `PUBLIC_URL` | – | Adresse von ThreadFlow, verlinkt auf der Geräteseite in Home Assistant |
-| `ALLOWED_HOSTS` | – | Hostnamen, unter denen ThreadFlow Änderungen annimmt, durch Kommas getrennt, z. B. `threadflow.example.com`. IP-Adressen, lokale Namen (`threadflow`, `*.local`, `*.lan`, `*.home.arpa`, …) und der Host aus `PUBLIC_URL` gehen immer; `*` erlaubt jeden Namen |
+| `ALLOWED_HOSTS` | – | Hostnamen, unter denen ThreadFlow nutzbar ist, durch Kommas getrennt, z. B. `threadflow.example.com`. IP-Adressen, lokale Namen (`threadflow`, `*.local`, `*.lan`, `*.home.arpa`, …) und der Host aus `PUBLIC_URL` gehen immer; `*` erlaubt jeden Namen |
 | `FIRMWARE_CHECK` | `true` | Firmware-Updates in der Matter-DCL (gesendet werden nur Hersteller- und Produkt-ID) und bei Nabu-Casa-Funksticks in `otbr-info.json` auf GitHub nachschlagen; lokale Versionen aus `otbr-info.json` werden auch bei `false` angezeigt |
 | `FIRMWARE_BETA` | `true` | Auch Betas aus dem Testnetz der DCL anzeigen |
 | `OTBR_INFO_FILE` | `$DATA_DIR/otbr-info.json` | Von `tools/otbr-info.sh` geschriebene Versionen |
@@ -124,7 +124,7 @@ Neue Warnungen und kritische Befunde werden gemeldet, sobald sie zwei Minuten be
 
 Ein Compose-Beispiel steht in [compose.example.yml](compose.example.yml).
 
-ThreadFlow hat keine eigene Anmeldung. Betreibe es im Heimnetz oder hinter einem Reverse Proxy mit HTTPS und Anmeldung, oder setze `READ_ONLY=true`. Unter einem öffentlichen Hostnamen zeigt es das Netz nur an, bis der Name in `ALLOWED_HOSTS` oder `PUBLIC_URL` steht: Sonst könnte eine fremde Webseite ihren eigenen Namen auf ThreadFlow zeigen lassen und Änderungen auslösen. Hinter einem Reverse Proxy sollte der `Host`-Header weitergereicht, das Buffering für `/api/events` (SSE) abgeschaltet und das Timeout für `/api/actions` (Geräte koppeln) auf mindestens 5 Minuten gestellt sein.
+ThreadFlow hat keine eigene Anmeldung. Betreibe es im Heimnetz oder hinter einem Reverse Proxy mit HTTPS und Anmeldung, oder setze `READ_ONLY=true`. Unter einem öffentlichen Hostnamen zeigt es keine Daten und nimmt keine Änderungen an, bis der Name in `ALLOWED_HOSTS` oder `PUBLIC_URL` steht: Sonst könnte eine fremde Webseite ihren eigenen Namen auf ThreadFlow zeigen lassen, dein Netz auslesen und Änderungen auslösen. Hinter einem Reverse Proxy sollte der `Host`-Header weitergereicht, das Buffering für `/api/events` (SSE) abgeschaltet und das Timeout für `/api/actions` (Geräte koppeln) auf mindestens 5 Minuten gestellt sein.
 
 ## Spektrum (optional)
 

@@ -602,6 +602,8 @@ let graph: Graph = { networks: [], nodes: [], links: [], builtAt: 0 };
 let status: SourceStatus | undefined;
 /** Whether the server's events come in; everything shown is old otherwise */
 let online = true;
+/** The server does not answer under this address, see ALLOWED_HOSTS */
+let refused = false;
 const nodesById = new Map<string, N>();
 let selected: string | undefined;
 let hovered: string | undefined;
@@ -812,7 +814,7 @@ function sourceChips(): string {
 
 function renderEmpty() {
   const box = document.getElementById("empty")!;
-  const msg = !status?.matterServer.connected && !graph.nodes.length ? t.waiting : !graph.nodes.length ? t.noThread : "";
+  const msg = refused ? "" : !status?.matterServer.connected && !graph.nodes.length ? t.waiting : !graph.nodes.length ? t.noThread : "";
   box.hidden = !msg;
   box.textContent = msg;
 }
@@ -2358,6 +2360,16 @@ renderExplode();
 
 // ---------- Live data ----------
 
+/** Whether the server does not answer under this address (ALLOWED_HOSTS); the event stream does not tell why it failed */
+async function refusedHere(): Promise<boolean> {
+  try {
+    const res = await fetch("api/status");
+    return res.status === 403 && (await res.json()).reason === "host-not-allowed";
+  } catch {
+    return false;
+  }
+}
+
 renderLegend();
 renderEmpty();
 listen(
@@ -2392,9 +2404,18 @@ listen(
     const chip = document.getElementById("lost")!;
     chip.hidden = online;
     if (!online) {
-      chip.innerHTML = `${icons.alert}<span>${esc(t.lost(fmtTime(Date.now())))}</span><button type="button" class="btn small">${t.reload}</button>`;
-      chip.querySelector("button")!.addEventListener("click", () => location.reload());
-    }
+      const say = (text: string) => {
+        chip.innerHTML = `${icons.alert}<span>${esc(text)}</span><button type="button" class="btn small">${t.reload}</button>`;
+        chip.querySelector("button")!.addEventListener("click", () => location.reload());
+      };
+      say(t.lost(fmtTime(Date.now())));
+      void refusedHere().then((yes) => {
+        if (!yes || online) return;
+        refused = true;
+        say(t.reasons["host-not-allowed"]);
+        renderEmpty();
+      });
+    } else refused = false;
     renderStatus();
   },
 );
